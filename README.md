@@ -586,6 +586,8 @@ Metric semantics cần đọc đúng:
 Reports được ghi dưới `reports/experiments/` và bị Git ignore. Mỗi kết luận benchmark phải đi kèm
 dataset/split, corpus version, model/revision, config, seed, `k`, hardware và limitations.
 
+Kết quả kiểm tra bản live gần nhất (smoke, không phải benchmark): [docs/evaluation/CLOUD_SMOKE_2026-12-06.md](docs/evaluation/CLOUD_SMOKE_2026-12-06.md).
+
 Đánh giá RAG trên corpus Qdrant cloud dùng [quy trình và bộ smoke riêng](docs/evaluation/CLOUD_RAG_EVALUATION.md);
 không gộp với chỉ số retrieval SciFact local.
 
