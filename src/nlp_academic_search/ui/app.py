@@ -488,6 +488,12 @@ def render_sources(sources: list, metadata: dict | None = None) -> None:
             if cited
             else ""
         )
+        excerpt = " ".join(str(source.get("evidence_excerpt") or "").split())
+        excerpt_html = (
+            f"<details><summary>Evidence shown to the model</summary>{safe(excerpt)}</details>"
+            if excerpt
+            else ""
+        )
         source_markup = (
             f'<div class="source-item {"is-cited" if cited else ""}">'
             '<div class="source-heading">'
@@ -499,7 +505,7 @@ def render_sources(sources: list, metadata: dict | None = None) -> None:
             '<div class="source-meta">'
             f"{safe(authors_text(source.get('authors', []), limit=3))}<br>"
             f"{safe(categories_text(source))} · {safe(source.get('year'))} · {identifier}<br>"
-            f"{link_html}</div></div>"
+            f"{link_html}{excerpt_html}</div></div>"
         )
         st.markdown(source_markup, unsafe_allow_html=True)
 

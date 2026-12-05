@@ -65,6 +65,7 @@ class SourceReference(BaseModel):
     source_url: str | None
     pdf_url: str | None
     source: str
+    evidence_excerpt: str
 
 
 class StageLatencies(BaseModel):

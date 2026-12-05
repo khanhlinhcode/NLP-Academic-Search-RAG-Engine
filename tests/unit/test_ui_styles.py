@@ -323,6 +323,26 @@ def test_evidence_heading_escapes_untrusted_title_and_supports_long_copy(monkeyp
     assert heading_markup.count("Cited") == 1
 
 
+def test_evidence_item_shows_escaped_excerpt(monkeypatch):
+    source_markup = _source_markup(
+        monkeypatch,
+        {
+            "index": 1,
+            "title": "Example paper",
+            "authors": ["Researcher"],
+            "categories": ["cs.IR"],
+            "year": 2026,
+            "source": "fixture",
+            "evidence_excerpt": "Recall <b>rose</b>\n\nby 5%.",
+        },
+        cited=False,
+    )
+
+    assert "Evidence shown to the model" in source_markup
+    assert "Recall &lt;b&gt;rose&lt;/b&gt; by 5%." in source_markup
+    assert "\n" not in source_markup
+
+
 def test_streamlit_native_theme_is_a_warm_light_fallback():
     config_path = Path(__file__).parents[2] / ".streamlit" / "config.toml"
     with config_path.open("rb") as config_file:

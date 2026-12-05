@@ -22,6 +22,7 @@ def _source(index, paper_id):
         "source_url": "https://arxiv.org/abs/1234",
         "pdf_url": None,
         "source": "arxiv",
+        "evidence_excerpt": "Test evidence.",
     }
 
 
