@@ -593,3 +593,25 @@ def test_verifier_leaves_room_for_reasoning_tokens(sample_papers: list[Paper]) -
 
     assert bodies[0]["max_completion_tokens"] >= 2048
     assert bodies[0]["reasoning_effort"] == "low"
+
+
+def test_typographic_variants_do_not_reject_a_verbatim_claim_or_quote() -> None:
+    # gpt-oss writes U+2011 hyphens, U+202F spaces and curly quotes; arXiv text is ASCII.
+    paper = Paper(id="p", title="T", abstract="A transformation-based learner's speed rose 29 %.")
+    answer = "The transformation‑based learner’s speed rose 29 % [1]."
+    quote = "transformation‑based learner’s speed rose 29 %"
+
+    result = validate(
+        answer,
+        [paper],
+        [
+            claim(
+                "The transformation-based learner's speed rose 29 % [1].",
+                cited=[1],
+                evidence=[EvidenceSpan(source_index=0, quote=quote)],
+            )
+        ],
+    )
+
+    assert result.invalid_evidence_spans == []
+    assert result.valid is True
