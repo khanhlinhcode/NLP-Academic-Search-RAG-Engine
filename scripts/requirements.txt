@@ -1,5 +1,5 @@
 # Streamlit Community Cloud uses this file before repository-root dependency files.
 # It keeps imported modules across code-only pushes: bump this line to force a restart.
-# UI release: 2026-12-05
+# UI release: 2026-12-06
 streamlit==1.63.0
 httpx==0.28.1

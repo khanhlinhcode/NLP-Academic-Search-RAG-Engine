@@ -178,7 +178,7 @@ Bảng dưới đây ghi nhận kết quả tổng hợp qua **3 lần chạy đ
 4. **Controlled Bounded Repair**: Khi một câu trả lời nháp thiếu trích dẫn hoặc chứa claim chưa được chứng thực, hệ thống kích hoạt tối đa 1 lượt sửa chữa có ràng buộc (1-pass repair) kèm feedback chi tiết từ validator.
 5. **Fail-Closed Refusal**: Nếu bản sửa chữa vẫn không vượt qua kiểm định bằng chứng, hệ thống thay thế toàn bộ bằng thông báo từ chối chuẩn (`"Not enough verified evidence in the retrieved sources."`), không bao giờ để lộ câu trả lời nháp chưa xác minh lên giao diện người dùng.
 6. **Actionable Diagnostics**: Giao diện UI phân định rõ ràng các trạng thái: thiếu bằng chứng truy xuất, nhà cung cấp LLM chưa sẵn sàng, model chưa tải về, timeout, hoặc vượt quota mà không làm lộ token/secrets.
-7. **Comprehensive Regression Suite**: Toàn bộ các ca biên (12 citation edge cases, Ollama fallback, UI diagnostics, SSE stream integrity) được bảo vệ bởi bộ kiểm thử tự động gồm 385 unit & security tests và 16 integration tests (integration chạy riêng).
+7. **Comprehensive Regression Suite**: Toàn bộ các ca biên (12 citation edge cases, Ollama fallback, UI diagnostics, SSE stream integrity) được bảo vệ bởi bộ kiểm thử tự động gồm 389 unit & security tests và 16 integration tests (integration chạy riêng).
 
 ### Runtime and Resource Profiling
 
@@ -397,6 +397,10 @@ make index
 `make download` lấy metadata qua arXiv OAI-PMH, validate, deduplicate, ghi manifest và atomically
 activate corpus version mới. `make index` tạo Sentence-Transformer embeddings, FAISS index,
 `index_manifest.json` và chỉ chuyển `CURRENT` sau khi artifact hợp lệ.
+
+Trên macOS, nếu `make index` hoặc `make api` dừng với `OMP: Error #15` (`faiss-cpu` và `torch` mỗi
+bên đóng gói một bản OpenMP), chạy với `KMP_DUPLICATE_LIB_OK=TRUE`. OpenMP gọi đây là workaround
+không được hỗ trợ, chỉ dùng cho máy phát triển.
 
 Nếu nhập một JSONL có sẵn thay vì dùng arXiv ingestion:
 

@@ -91,6 +91,7 @@ def ask(browser: Any, name: str) -> dict[str, Any]:
             break
     page.wait_for_timeout(2_000)
     lines = app.inner_text("body").splitlines()
+    alerts = [text.strip() for text in app.locator('[data-testid="stAlert"]').all_inner_texts()]
     page.close()
     detail = lines[lines.index(verdict) + 1] if verdict in lines else ""
     timing = next((line for line in lines if "total " in line), "")
@@ -100,6 +101,7 @@ def ask(browser: Any, name: str) -> dict[str, Any]:
         "answerable": answerable,
         "verdict": verdict,
         "detail": detail,
+        "alerts": alerts,
         "checks": [line for line in lines if line.startswith(CHECK_PREFIXES)],
         "timing": timing,
         "wall_seconds": round(time.time() - started, 1),
