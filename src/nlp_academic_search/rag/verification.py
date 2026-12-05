@@ -97,6 +97,25 @@ def _quote_exists(paper: Paper, quote: str) -> bool:
     )
 
 
+def _words(value: str) -> str:
+    return " ".join(re.findall(r"\w+", normalize_evidence_text(value)))
+
+
+def _quote_rejection(papers: list[Paper], quote: str) -> str:
+    """Name why a quote was rejected. Diagnostic only; never changes what is accepted."""
+    folded = normalize_evidence_text(quote)
+    if len(folded) < 8 or len(folded.split()) < 2:
+        return "quote_too_short"
+    if any(_quote_exists(paper, quote) for paper in papers):
+        return "quote_attributed_to_wrong_source"
+    if "..." in folded:
+        return "quote_has_ellipsis"
+    texts = [value for paper in papers for value in (paper.title, paper.abstract)]
+    if any(f" {_words(quote)} " in f" {_words(value)} " for value in texts):
+        return "quote_differs_in_punctuation"
+    return "quote_not_in_source"
+
+
 def _assessment_claim_is_in_answer(claim: ClaimAssessment, answer: str) -> bool:
     return _fold_typography(claim.claim_text) in _fold_typography(answer)
 
@@ -174,7 +193,9 @@ def validate_semantic_assessment(
                 invalid_spans.append(span)
                 claim_has_invalid_evidence = True
                 reasons[
-                    "quote_from_uncited_source" if quote_in_source else "quote_not_in_source"
+                    "quote_from_uncited_source"
+                    if quote_in_source
+                    else _quote_rejection(papers, span.quote)
                 ] += 1
         citations_supported = bool(cited) and cited == evidence_sources
         if claim.verdict != "supported":

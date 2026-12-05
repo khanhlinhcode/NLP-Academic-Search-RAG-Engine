@@ -653,3 +653,29 @@ def test_failure_reasons_are_empty_for_a_verified_answer(sample_papers: list[Pap
     result = validate(answer, sample_papers, [claim(answer, cited=[1], evidence=[good])])
 
     assert result.failure_reasons == {}
+
+
+@pytest.mark.parametrize(
+    ("quote", "reason"),
+    [
+        ("Bi-encoders", "quote_too_short"),
+        ("{other}", "quote_attributed_to_wrong_source"),
+        ("{start} ... {end}", "quote_has_ellipsis"),
+        ("{start};", "quote_differs_in_punctuation"),
+        ("words that no retrieved source contains", "quote_not_in_source"),
+    ],
+)
+def test_rejected_quotes_are_classified_without_changing_the_verdict(
+    sample_papers: list[Paper], quote: str, reason: str
+) -> None:
+    answer = "Passage retrieval works via bi-encoders [1]."
+    words = sample_papers[0].abstract.split()
+    quote = quote.format(
+        other=sample_papers[1].abstract, start=" ".join(words[:3]), end=" ".join(words[-2:])
+    )
+    span = EvidenceSpan(source_index=0, quote=quote)
+
+    result = validate(answer, sample_papers, [claim(answer, cited=[1], evidence=[span])])
+
+    assert result.valid is False
+    assert result.failure_reasons == {reason: 1}
