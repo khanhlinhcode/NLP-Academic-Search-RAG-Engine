@@ -23,7 +23,7 @@ Render free tier ngủ khi rảnh (cold start khoảng 26s). Mở `https://nlp-a
 
 ## Kịch bản demo 3 phút
 
-Chạy thử cả bốn câu trước buổi phỏng vấn: model sinh câu trả lời không tất định và các luật kiểm chứng mới chưa được đo trên live.
+Chạy thử cả bốn câu trước buổi phỏng vấn: model không tất định. Smoke 06/12/2026 trên live: 10/12 lượt in-corpus được trả lời, 2/2 câu ngoài phạm vi và injection bị từ chối, latency trung vị 4.7s ([chi tiết](evaluation/CLOUD_SMOKE_2026-12-06.md)). Nếu một câu bị giữ lại, hỏi lại một lần.
 
 | Loại | Câu hỏi | Kỳ vọng | Điều cần chỉ ra |
 | --- | --- | --- | --- |
