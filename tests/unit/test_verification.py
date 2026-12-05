@@ -615,3 +615,41 @@ def test_typographic_variants_do_not_reject_a_verbatim_claim_or_quote() -> None:
 
     assert result.invalid_evidence_spans == []
     assert result.valid is True
+
+
+def test_failure_reasons_name_the_check_that_rejected_each_claim(
+    sample_papers: list[Paper],
+) -> None:
+    first = "Passage retrieval works via bi-encoders [1]."
+    second = "Passage retrieval is always instantaneous [1]."
+    third = "Accuracy measures relevant documents [2]."
+    fourth = "Retrieval is popular in research [1]."
+    good = EvidenceSpan(source_index=0, quote=sample_papers[0].abstract)
+
+    result = validate(
+        f"{first} {second} {third} {fourth}",
+        sample_papers,
+        [
+            claim(first, cited=[1], evidence=[EvidenceSpan(source_index=0, quote="not in it")]),
+            claim(second, cited=[1], verdict="unsupported"),
+            claim(third, cited=[2], evidence=[good]),
+            claim("Something the answer never said [1].", cited=[1]),
+        ],
+    )
+
+    assert result.failure_reasons == {
+        "quote_not_in_source": 1,
+        "judged_unsupported": 1,
+        "quote_from_uncited_source": 1,
+        "claim_not_a_sentence": 1,
+        "sentence_skipped": 1,
+    }
+
+
+def test_failure_reasons_are_empty_for_a_verified_answer(sample_papers: list[Paper]) -> None:
+    answer = "Passage retrieval works via bi-encoders [1]."
+    good = EvidenceSpan(source_index=0, quote=sample_papers[0].abstract)
+
+    result = validate(answer, sample_papers, [claim(answer, cited=[1], evidence=[good])])
+
+    assert result.failure_reasons == {}

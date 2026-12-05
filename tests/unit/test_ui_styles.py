@@ -389,6 +389,7 @@ def test_withheld_answer_shows_verification_numbers_without_draft_text(monkeypat
         "invalid_evidence_spans": [{"source_index": 0, "quote": "SECRET DRAFT"}],
         "claims": [{"claim_text": "SECRET DRAFT"}],
         "warnings": ["One or more factual answer sentences were omitted by the semantic verifier."],
+        "failure_reasons": {"quote_not_in_source": 2},
     }
 
     ui_app.render_citation_verdict(
@@ -405,6 +406,6 @@ def test_withheld_answer_shows_verification_numbers_without_draft_text(monkeypat
     for label in ("First draft", "After repair"):
         assert (
             f"{label}: 3 claims · 1 supported · 1 unsupported · 1 insufficient · "
-            "1 rejected quotes · verifier skipped sentences" in markup
+            "1 rejected quotes · verifier skipped sentences · why: quote_not_in_source×2" in markup
         )
     assert "SECRET DRAFT" not in markup
