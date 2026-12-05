@@ -1164,3 +1164,15 @@ def test_async_generator_rejects_non_string_content(line):
 
     with pytest.raises(RAGGenerationError, match="invalid stream"):
         asyncio.run(collect())
+
+
+def test_truncation_respects_budget_when_escaping_expands_a_short_abstract(papers):
+    # Raw abstract fits the room, its escaped form does not.
+    papers[0].abstract = "<" * 100 + "a" * 300
+
+    package = build_rag_messages("Test question", papers[:1], max_context_chars=600)
+    content = package.messages[1]["content"]
+    block = content[content.index("<source ") : content.index("</source>") + len("</source>")]
+
+    assert package.truncated is True
+    assert len(block) <= 600

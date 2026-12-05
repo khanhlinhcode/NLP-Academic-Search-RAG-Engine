@@ -103,8 +103,9 @@ def build_rag_messages(
         if len(body) > remaining:
             room = max(0, remaining - len(f"Title: {title}\nAbstract: …"))
             # Cut raw text (never mid-entity); each dropped char frees at least one escaped char.
-            excess = len(html.escape(shown[:room], quote=False)) - room
-            shown = shown[:room][: max(0, room - excess)].rstrip() + "…"
+            prefix = shown[:room]
+            excess = max(0, len(html.escape(prefix, quote=False)) - room)
+            shown = prefix[: max(0, len(prefix) - excess)].rstrip() + "…"
             body = f"Title: {title}\nAbstract: {html.escape(shown, quote=False)}\n</source>"
             truncated = True
         block = header + body

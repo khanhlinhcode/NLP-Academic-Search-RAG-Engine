@@ -27,6 +27,7 @@
 ### Tiến độ
 - [x] Audit code theo plan 04/12
 - [x] Task 0 · [x] Task 1 · [x] Task 2 · [x] Task 3 · [x] Task 4 · [x] Task 5 · [ ] Task 6 (cần user duyệt)
+- Xong Task 0–5 trên nhánh (376 passed, coverage 83.86%, pyright 0 lỗi), tự review (không dùng reviewer agent). Còn Task 6.
 
 ## Global Constraints
 
