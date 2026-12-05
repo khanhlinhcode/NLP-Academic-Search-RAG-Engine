@@ -129,7 +129,7 @@ def _ready():
     }
 
 
-def _run(files, client, *, limit=1, delay=0):
+def _run(files, client, *, limit=1, delay=0, allow_ai_provisional=False):
     candidates, template, sheet, manifest = files
     return collect_cloud_observations(
         candidates=candidates,
@@ -143,6 +143,7 @@ def _run(files, client, *, limit=1, delay=0):
         delay_seconds=delay,
         client=client,
         sleep=lambda _: None,
+        allow_ai_provisional=allow_ai_provisional,
     )
 
 
@@ -292,6 +293,54 @@ def test_changed_question_blocks_resume(collection_files):
     sheet.write_text(text)
     with _client(handler) as client, pytest.raises(ValueError, match="manifest differs"):
         _run(collection_files, client)
+
+
+def test_ai_provisional_review_requires_explicit_opt_in(collection_files):
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        return httpx.Response(200, json=_ready())
+
+    _, template, _, _ = collection_files
+    content = template.read_text().replace(
+        ",human,reviewer-1,", ",ai_assisted_provisional,ai-reviewer,"
+    )
+    template.write_text(content)
+    with _client(handler) as client, pytest.raises(ValueError, match="human pre-review"):
+        _run(collection_files, client)
+    assert calls == []
+
+
+def test_ai_provisional_run_is_explicit_and_marked_non_human(collection_files):
+    def handler(request):
+        if request.url.path == "/health/ready":
+            return httpx.Response(200, json=_ready())
+        question = json.loads(request.content)["question"]
+        return httpx.Response(
+            200,
+            json=_ask_response(
+                question,
+                "Not enough evidence in the retrieved sources.",
+                [],
+                "refused_insufficient_context",
+            ),
+        )
+
+    _, template, sheet, manifest = collection_files
+    content = template.read_text().replace(
+        ",human,reviewer-1,", ",ai_assisted_provisional,ai-reviewer,"
+    )
+    template.write_text(content)
+    with _client(handler) as client:
+        summary = _run(collection_files, client, allow_ai_provisional=True)
+    assert summary["attempted"] == 1
+    metadata = json.loads(manifest.read_text())
+    assert metadata["dataset_role"] == "ai_assisted_provisional_observation_run"
+    assert metadata["reviewer_kind"] == "ai_assisted_provisional"
+    assert metadata["human_review"] is False
+    assert metadata["locked_holdout"] is False
+    assert next(csv.DictReader(sheet.open(newline="")))["observed_refused"] == "true"
 
 
 def test_blank_pre_review_blocks_before_any_network_call(collection_files):
