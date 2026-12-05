@@ -36,6 +36,15 @@ services:
         value: openai/gpt-oss-20b
       - key: GROQ_REASONING_EFFORT
         value: low
+      - key: SEMANTIC_VERIFICATION_ENABLED
+        value: "true"
+      - key: VERIFICATION_PROVIDER
+        value: groq
+      - key: VERIFICATION_FAIL_CLOSED
+        value: "true"
+      # Different from GROQ_MODEL: independent check and a separate Groq rate-limit bucket.
+      - key: VERIFICATION_MODEL_NAME
+        value: openai/gpt-oss-120b
       - key: CORS_ORIGINS
         sync: false
       - key: BACKEND_API_TOKEN

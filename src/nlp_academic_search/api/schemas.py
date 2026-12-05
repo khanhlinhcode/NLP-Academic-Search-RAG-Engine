@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from nlp_academic_search.rag.citations import CitationValidation
 from nlp_academic_search.rag.verification import SemanticValidation
 
 
 class AskRequest(BaseModel):
-    question: str = Field(
-        min_length=5, max_length=1000, examples=["How does RRF combine rankings?"]
-    )
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=5, max_length=1000)
+    ] = Field(examples=["How does RRF combine rankings?"])
     top_k: int = Field(default=5, ge=1, le=20)
     use_reranker: bool = Field(default=False)
 
@@ -65,6 +65,7 @@ class SourceReference(BaseModel):
     source_url: str | None
     pdf_url: str | None
     source: str
+    evidence_excerpt: str
 
 
 class StageLatencies(BaseModel):

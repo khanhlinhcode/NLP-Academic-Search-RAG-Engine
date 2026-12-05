@@ -69,6 +69,9 @@ To avoid test-set overfitting, hyperparameter tuning ($k$, candidate pool depth)
 
 Evaluated across 20 deterministic scenarios (13 Dev split + 7 Holdout split), encompassing 6 supported, 12 unsupported/fabricated/overclaimed, 2 canonical refusal, and 2 adversarial prompt injection cases:
 
+Historical result (commit `cb8d0bc`). Mode 3 is a deterministic policy simulation driven by each
+case's expected label; no LLM repair is executed.
+
 | Metric | Mode 1 (Structural Regex) | Mode 2 (Deterministic Exact-Quote) | Mode 3 (Bounded Repair + Refusal) |
 |---|---:|---:|---:|
 | **Unsupported Claim Slip Rate** | **83.3% (10/12 passed)** | **0.0% (0/12 passed)** | **0.0% (0/12 passed)** |

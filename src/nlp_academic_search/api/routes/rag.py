@@ -219,7 +219,8 @@ def _status_for(
         return "refused_insufficient_context"
     validation = semantic.validation
     if structural.valid and validation is not None and validation.valid:
-        return "verified"
+        # A model grading its own answer never earns "verified".
+        return "verified" if validation.verifier_independent else "structurally_valid"
     if structural.valid and not settings.verification.enabled:
         return "structurally_valid"
     if structural.valid and validation is None and not settings.verification.fail_closed:

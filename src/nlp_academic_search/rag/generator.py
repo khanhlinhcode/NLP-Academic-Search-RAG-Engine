@@ -113,6 +113,7 @@ class RAGGenerator:
         emitted = False
         for attempt in range(2):
             try:
+                completed_done = False
                 async with httpx.AsyncClient(
                     transport=self.async_transport, timeout=self.timeout_seconds
                 ) as client:
@@ -127,9 +128,15 @@ class RAGGenerator:
                             if chunk.get("error"):
                                 raise RAGGenerationError("Ollama generation failed")
                             token = chunk.get("message", {}).get("content", "")
+                            if not isinstance(token, str):
+                                raise TypeError("message.content must be a string")
                             if token:
                                 emitted = True
                                 yield token
+                            if chunk.get("done") is True:
+                                completed_done = True
+                if not completed_done:
+                    raise RAGGenerationError("Ollama stream closed prematurely without done marker")
                 return
             except asyncio.CancelledError:
                 raise
@@ -148,7 +155,7 @@ class RAGGenerator:
                     await asyncio.sleep(0.25)
                     continue
                 raise self._map_error(exc) from exc
-            except (json.JSONDecodeError, TypeError, RAGGenerationError) as exc:
+            except (AttributeError, json.JSONDecodeError, TypeError, RAGGenerationError) as exc:
                 if isinstance(exc, RAGGenerationError):
                     raise
                 raise RAGGenerationError("Ollama returned an invalid stream") from exc

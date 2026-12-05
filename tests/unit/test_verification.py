@@ -487,3 +487,109 @@ def test_semantic_verification_golden_fixture() -> None:
             independent=True,
         )
         assert result.valid is case["expected_valid"], case["id"]
+
+
+def test_partially_covered_compound_sentence_is_not_valid(sample_papers: list[Paper]) -> None:
+    answer = "Passage retrieval works via bi-encoders and is always perfect [1]."
+    fragment = claim(
+        "Passage retrieval works via bi-encoders",
+        cited=[1],
+        evidence=[EvidenceSpan(source_index=0, quote=sample_papers[0].abstract)],
+    )
+
+    result = validate(answer, sample_papers, [fragment])
+
+    assert result.valid is False
+    assert result.unsupported_claim_count >= 1
+
+
+def test_whole_sentence_claim_matches_without_tag_marker_or_punctuation(
+    sample_papers: list[Paper],
+) -> None:
+    answer = "- Passage retrieval works via bi-encoders [1]."
+    sentence = claim(
+        "Passage retrieval works via bi-encoders",
+        cited=[1],
+        evidence=[EvidenceSpan(source_index=0, quote=sample_papers[0].abstract)],
+    )
+
+    assert validate(answer, sample_papers, [sentence]).valid is True
+
+
+@pytest.mark.parametrize("quote", ["a", "retrieval"])
+def test_trivial_evidence_quote_is_invalid(sample_papers: list[Paper], quote: str) -> None:
+    answer = "Passage retrieval works via bi-encoders [1]."
+    span = EvidenceSpan(source_index=0, quote=quote)
+
+    result = validate(answer, sample_papers, [claim(answer, cited=[1], evidence=[span])])
+
+    assert result.valid is False
+    assert span in result.invalid_evidence_spans
+
+
+def test_citation_must_close_the_sentence() -> None:
+    assert validate_citations("Claim supported [1] but unsupported addendum.", 1).valid is False
+    assert validate_citations('The paper calls it "dense retrieval [1]".', 1).valid is True
+    assert validate_citations("Retrieval improves (see table [1]).", 1).valid is True
+    assert validate_citations("**Retrieval improves recall [1].**", 1).valid is True
+
+
+def test_cited_refusal_sentence_is_not_a_refusal() -> None:
+    assert is_refusal("Not enough evidence in the retrieved sources [1].") is False
+
+
+def _verifier_with(handler) -> GroqSemanticVerificationProvider:
+    return GroqSemanticVerificationProvider(
+        groq_config(),
+        verifier_config(),
+        client=httpx.Client(
+            base_url="https://api.groq.test/openai/v1", transport=httpx.MockTransport(handler)
+        ),
+    )
+
+
+def _empty_assessment_response() -> httpx.Response:
+    return httpx.Response(200, json={"choices": [{"message": {"content": '{"claims": []}'}}]})
+
+
+def test_verifier_waits_out_a_short_rate_limit(sample_papers: list[Paper]) -> None:
+    responses = [httpx.Response(429, headers={"retry-after": "0"}), _empty_assessment_response()]
+
+    result = _verifier_with(lambda _request: responses.pop(0)).verify(
+        "A factual answer [1].", sample_papers, "Question?"
+    )
+
+    assert responses == []
+    assert result.valid is False
+
+
+def test_verifier_does_not_wait_for_a_long_rate_limit(sample_papers: list[Paper]) -> None:
+    calls = []
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(429, headers={"retry-after": "600"})
+
+    with pytest.raises(SemanticVerificationRateLimited):
+        _verifier_with(handler).verify("A factual answer [1].", sample_papers, "Question?")
+    assert len(calls) == 1
+
+
+def test_verifier_leaves_room_for_reasoning_tokens(sample_papers: list[Paper]) -> None:
+    bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return _empty_assessment_response()
+
+    provider = GroqSemanticVerificationProvider(
+        groq_config().model_copy(update={"reasoning_effort": "low"}),
+        verifier_config(),
+        client=httpx.Client(
+            base_url="https://api.groq.test/openai/v1", transport=httpx.MockTransport(handler)
+        ),
+    )
+    provider.verify("A factual answer [1].", sample_papers, "Question?")
+
+    assert bodies[0]["max_completion_tokens"] >= 2048
+    assert bodies[0]["reasoning_effort"] == "low"

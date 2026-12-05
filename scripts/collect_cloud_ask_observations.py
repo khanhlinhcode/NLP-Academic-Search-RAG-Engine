@@ -33,6 +33,11 @@ def main() -> None:
     parser.add_argument("--limit", type=int, required=True, help="Maximum new requests, 1..100")
     parser.add_argument("--delay-seconds", type=float, default=6.0)
     parser.add_argument("--timeout-seconds", type=float, default=120.0)
+    parser.add_argument(
+        "--allow-ai-provisional",
+        action="store_true",
+        help="Allow only ai_assisted_provisional labels and mark the run non-human.",
+    )
     args = parser.parse_args()
     token = os.environ.get("BACKEND_API_TOKEN")
     if not token:
@@ -77,6 +82,7 @@ def main() -> None:
                 limit=args.limit,
                 delay_seconds=args.delay_seconds,
                 client=client,
+                allow_ai_provisional=args.allow_ai_provisional,
             )
         except (ValueError, httpx.HTTPError) as exc:
             parser.error(str(exc))

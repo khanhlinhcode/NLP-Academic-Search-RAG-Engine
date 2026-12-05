@@ -6,6 +6,7 @@ import time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.exceptions import RequestValidationError
 
 from nlp_academic_search.api.schemas import PaperResponse, SearchResponse
 from nlp_academic_search.api.services import ServiceContainer, get_services
@@ -66,6 +67,10 @@ def common_parameters(
     author: Annotated[str | None, Query(max_length=200)] = None,
     source: Annotated[str | None, Query(max_length=100)] = None,
 ) -> dict[str, object]:
+    if year_from is not None and year_to is not None and year_from > year_to:
+        raise RequestValidationError(
+            [{"loc": ("query", "year_from"), "msg": "year_from > year_to", "type": "value_error"}]
+        )
     return {
         "query": q,
         "top_k": top_k,

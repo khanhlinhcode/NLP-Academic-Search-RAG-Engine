@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from nlp_academic_search.api.main import create_app
+from nlp_academic_search.api.routes.rag import SemanticCheck, _status_for
 from nlp_academic_search.config import settings
 from nlp_academic_search.providers.generation.base import (
     GenerationInvalidResponseError,
@@ -15,6 +16,7 @@ from nlp_academic_search.providers.verification.base import (
     SemanticVerificationInvalidRequest,
     SemanticVerificationTimeout,
 )
+from nlp_academic_search.rag.citations import validate_citations
 from nlp_academic_search.rag.generator import ModelUnavailableError
 from nlp_academic_search.rag.verification import ClaimAssessment, SemanticValidation
 
@@ -52,7 +54,7 @@ def test_ask_response_has_grounding_metadata(services, monkeypatch):
         )
         assert response.status_code == 200
         payload = response.json()
-        assert payload["metadata"]["prompt_version"] == "academic-grounding-v5"
+        assert payload["metadata"]["prompt_version"] == "academic-grounding-v6"
         assert payload["metadata"]["citation_validation"]["valid"] is True
         assert payload["metadata"]["citation_repair_attempted"] is False
         assert payload["sources"][0]["source_url"].startswith("https://arxiv.org/")
@@ -979,3 +981,30 @@ def test_repair_streaming_done_event_metadata(services, monkeypatch):
     assert meta["initial_semantic_validation"]["valid"] is False
     assert "latencies" in meta
     assert meta["latencies"]["verification_ms"] >= 0
+
+
+@pytest.mark.parametrize(
+    ("independent", "expected"), [(True, "verified"), (False, "structurally_valid")]
+)
+def test_only_an_independent_verifier_can_mark_verified(monkeypatch, independent, expected):
+    enable_semantic_verification(monkeypatch)
+    answer = "The Transformer relies on attention [1]."
+    validation = (
+        SequencedVerifier([True])
+        .verify(answer, [], "q")
+        .model_copy(update={"verifier_independent": independent})
+    )
+
+    status = _status_for(answer, validate_citations(answer, 1), SemanticCheck(validation, True))
+
+    assert status == expected
+
+
+def test_blank_question_and_inverted_year_range_are_rejected(services):
+    with TestClient(create_app(services)) as client:
+        blank = client.post("/api/v1/ask", json={"question": "        "})
+        inverted = client.get("/api/v1/search/bm25?q=attention&year_from=2025&year_to=2020")
+
+    assert blank.status_code == 422
+    assert inverted.status_code == 422
+    assert "year_from" in inverted.json()["error"]["message"]

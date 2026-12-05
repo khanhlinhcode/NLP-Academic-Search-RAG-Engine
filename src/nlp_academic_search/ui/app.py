@@ -365,7 +365,7 @@ def render_search(client: AcademicSearchClient, health: dict | None) -> None:
             for warning in response.get("warnings", []):
                 st.warning(str(warning), icon=None)
             st.markdown(
-                f'<div class="result-summary"><strong>{response.get("total_results", 0)} papers</strong>'
+                f'<div class="result-summary"><strong>{response.get("total_results", 0)} shown</strong>'
                 f"<span>{safe(str(response.get('method', 'hybrid')).upper())}</span>"
                 f"<span>Retrieved in {format_duration(response.get('latency_ms'))}</span></div>",
                 unsafe_allow_html=True,
@@ -488,6 +488,12 @@ def render_sources(sources: list, metadata: dict | None = None) -> None:
             if cited
             else ""
         )
+        excerpt = " ".join(str(source.get("evidence_excerpt") or "").split())
+        excerpt_html = (
+            f"<details><summary>Evidence shown to the model</summary>{safe(excerpt)}</details>"
+            if excerpt
+            else ""
+        )
         source_markup = (
             f'<div class="source-item {"is-cited" if cited else ""}">'
             '<div class="source-heading">'
@@ -499,7 +505,7 @@ def render_sources(sources: list, metadata: dict | None = None) -> None:
             '<div class="source-meta">'
             f"{safe(authors_text(source.get('authors', []), limit=3))}<br>"
             f"{safe(categories_text(source))} · {safe(source.get('year'))} · {identifier}<br>"
-            f"{link_html}</div></div>"
+            f"{link_html}{excerpt_html}</div></div>"
         )
         st.markdown(source_markup, unsafe_allow_html=True)
 
@@ -570,6 +576,11 @@ def render_citation_verdict(metadata: dict) -> None:
     elif status == "verification_unavailable":
         label = "Semantic verification unavailable"
         detail = "Citation structure passed, but evidence support was not verified"
+        css_class = "is-warning"
+        dot_class = "warning"
+    elif semantic.get("valid") and semantic.get("verifier_independent") is False:
+        label = "Same-model check passed (not independently verified)"
+        detail = "The generator model also checked the evidence; read the sources"
         css_class = "is-warning"
         dot_class = "warning"
     elif citation.get("valid"):

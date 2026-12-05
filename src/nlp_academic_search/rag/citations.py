@@ -7,6 +7,7 @@ import re
 from pydantic import BaseModel, Field
 
 _CITATION = re.compile(r"\[((?:\d+\s*,\s*)*\d+)\]")
+_CLOSING_CITATION = re.compile(_CITATION.pattern + r"""[\s)\]"'”’*_.!?]*$""")
 _WORD = re.compile(r"[^\W\d_]+(?:['’\-][^\W\d_]+)*", re.UNICODE)
 _LIST_MARKER = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+")
@@ -130,9 +131,14 @@ def factual_sentences(answer: str) -> list[str]:
     return [sentence for sentence in segment_sentences(answer) if _is_factual_sentence(sentence)]
 
 
+def _ends_with_citation(sentence: str) -> bool:
+    """A tag mid-sentence does not support whatever follows it."""
+    return bool(_CLOSING_CITATION.search(sentence))
+
+
 def uncited_factual_sentences(answer: str) -> list[str]:
     """Return factual sentences that require targeted citation repair."""
-    return [sentence for sentence in factual_sentences(answer) if not _CITATION.search(sentence)]
+    return [sentence for sentence in factual_sentences(answer) if not _ends_with_citation(sentence)]
 
 
 def validate_citations(answer: str, source_count: int) -> CitationValidation:
@@ -149,7 +155,7 @@ def validate_citations(answer: str, source_count: int) -> CitationValidation:
     source_utilization = len(cited) / source_count if source_count else 0.0
     refusal = is_refusal(answer)
     claim_sentences = factual_sentences(answer)
-    cited_claims = sum(bool(_CITATION.search(sentence)) for sentence in claim_sentences)
+    cited_claims = sum(map(_ends_with_citation, claim_sentences))
     uncited_claims = 0 if refusal else len(claim_sentences) - cited_claims
     claim_coverage = (
         1.0 if refusal else cited_claims / len(claim_sentences) if claim_sentences else 0.0

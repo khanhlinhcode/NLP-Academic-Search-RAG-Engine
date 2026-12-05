@@ -98,7 +98,9 @@ def _pre_run_label_digest(rows: list[dict[str, str]]) -> str:
     return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode()).hexdigest()
 
 
-def _validate_sheet(candidates: dict[str, Any], rows: list[dict[str, str]]) -> None:
+def _validate_sheet(
+    candidates: dict[str, Any], rows: list[dict[str, str]], *, allow_ai_provisional: bool = False
+) -> None:
     cases = candidates.get("cases")
     if candidates.get("dataset_role") != "candidate_draft_not_scored" or not isinstance(
         cases, list
@@ -142,11 +144,14 @@ def _validate_sheet(candidates: dict[str, Any], rows: list[dict[str, str]]) -> N
                 raise ValueError(f"{case_id}: answerable case needs reference, answer and quote")
         elif reference_ids or not row.get("review_notes"):
             raise ValueError(f"{case_id}: unanswerable case needs [] and an explanation")
+        expected_reviewer_kind = "ai_assisted_provisional" if allow_ai_provisional else "human"
         if (
-            row.get("reviewer_kind") != "human"
+            row.get("reviewer_kind") != expected_reviewer_kind
             or not row.get("reviewer_name_or_id")
-            or not row.get("reviewed_at_utc")
+            or (not allow_ai_provisional and not row.get("reviewed_at_utc"))
         ):
+            if allow_ai_provisional:
+                raise ValueError(f"{case_id}: explicit AI-assisted provisional review is required")
             raise ValueError(f"{case_id}: independent human pre-review is required before Ask")
 
 
@@ -248,6 +253,7 @@ def collect_cloud_observations(
     delay_seconds: float,
     client: httpx.Client,
     sleep: Callable[[float], None] = time.sleep,
+    allow_ai_provisional: bool = False,
 ) -> dict[str, int | str | None]:
     """Run at most ``limit`` pending questions, checkpointing after each response."""
     if limit < 1 or limit > 100 or not math.isfinite(delay_seconds) or delay_seconds < 0:
@@ -255,7 +261,7 @@ def collect_cloud_observations(
     if len(app_commit) != 40 or any(char not in "0123456789abcdef" for char in app_commit):
         raise ValueError("app_commit must be a full lowercase Git SHA")
     fields, rows = _load_sheet(sheet_path, template_path)
-    _validate_sheet(candidates, rows)
+    _validate_sheet(candidates, rows, allow_ai_provisional=allow_ai_provisional)
     corpus_version = candidates.get("corpus", {}).get("corpus_version")
     paper_count = candidates.get("corpus", {}).get("paper_count")
     if not isinstance(corpus_version, str) or not corpus_version:
@@ -264,7 +270,14 @@ def collect_cloud_observations(
         raise ValueError("candidate bank lacks paper_count")
     models = _readiness(client, corpus_version, paper_count)
     manifest = {
-        "dataset_role": "pre_reviewed_unlocked_observation_run",
+        "dataset_role": (
+            "ai_assisted_provisional_observation_run"
+            if allow_ai_provisional
+            else "pre_reviewed_unlocked_observation_run"
+        ),
+        "reviewer_kind": "ai_assisted_provisional" if allow_ai_provisional else "human",
+        "human_review": not allow_ai_provisional,
+        "locked_holdout": False,
         "measurement_type": "synchronous_ask_not_streamlit_sse",
         "candidate_sha256": candidate_sha256,
         "question_sha256": _question_digest(rows),

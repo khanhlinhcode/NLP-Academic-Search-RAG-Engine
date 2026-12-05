@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -17,6 +18,29 @@ from nlp_academic_search.providers.generation.base import (
     ModelUnavailableError,
     RAGGenerationError,
 )
+
+# Free-tier token buckets refill within a minute; longer waits are reported to the user instead.
+MAX_RATE_LIMIT_WAIT_SECONDS = 20.0
+
+
+def rate_limit_wait(response: httpx.Response) -> float | None:
+    """Seconds worth waiting before one retry of a 429, or None to give up."""
+    if response.status_code != 429:
+        return None
+    try:
+        wait = float(response.headers["retry-after"])
+    except (KeyError, ValueError):
+        return None
+    return max(0.0, wait) if wait <= MAX_RATE_LIMIT_WAIT_SECONDS else None
+
+
+def post_with_rate_limit_retry(client: httpx.Client, url: str, **kwargs: Any) -> httpx.Response:
+    response = client.post(url, **kwargs)
+    wait = rate_limit_wait(response)
+    if wait is None:
+        return response
+    time.sleep(wait)
+    return client.post(url, **kwargs)
 
 
 class GroqGenerationProvider:
@@ -135,7 +159,8 @@ class GroqGenerationProvider:
     def generate(self, messages: list[dict[str, str]], temperature: float = 0.2) -> str:
         response: httpx.Response | None = None
         try:
-            response = self._client.post(
+            response = post_with_rate_limit_retry(
+                self._client,
                 "/chat/completions",
                 json=self._payload(messages, temperature, stream=False),
                 headers=self._headers(self._api_key),
@@ -154,8 +179,7 @@ class GroqGenerationProvider:
             finish_reason = choice.get("finish_reason")
             usage = payload.get("usage")
             message = choice.get("message") or {}
-            content = message.get("content") or ""
-            answer = content.strip()
+            content = message.get("content")
             if finish_reason == "length":
                 raise GenerationInvalidResponseError(
                     "Generation provider truncated response (finish_reason=length)",
@@ -164,6 +188,15 @@ class GroqGenerationProvider:
                     finish_reason="length",
                     output_token_usage=usage,
                 )
+            if finish_reason != "stop" or not isinstance(content, str | None):
+                raise GenerationInvalidResponseError(
+                    "Generation provider returned an invalid terminal state",
+                    provider_http_status=response.status_code,
+                    provider_request_id=self._request_id(response),
+                    finish_reason=finish_reason,
+                    output_token_usage=usage,
+                )
+            answer = (content or "").strip()
             if not answer:
                 raise GenerationInvalidResponseError(
                     "Generation provider returned an empty answer",
@@ -175,7 +208,13 @@ class GroqGenerationProvider:
             return answer
         except RAGGenerationError:
             raise
-        except (KeyError, IndexError, TypeError, json.JSONDecodeError, ValueError) as exc:
+        except (
+            AttributeError,
+            KeyError,
+            IndexError,
+            TypeError,
+            ValueError,
+        ) as exc:
             raise GenerationInvalidResponseError(
                 "Generation provider returned an invalid response",
                 provider_http_status=response.status_code if response is not None else None,
@@ -213,6 +252,15 @@ class GroqGenerationProvider:
                                 continue
                             raw = line.removeprefix("data:").strip()
                             if raw == "[DONE]":
+                                if last_finish_reason != "stop":
+                                    raise GenerationInvalidResponseError(
+                                        "Generation stream ended without finish_reason=stop",
+                                        provider_http_status=response.status_code,
+                                        provider_request_id=request_id,
+                                        finish_reason=last_finish_reason,
+                                        output_token_usage=last_usage,
+                                        tokens_emitted=emitted,
+                                    )
                                 completed_done = True
                                 return
                             try:
@@ -226,18 +274,26 @@ class GroqGenerationProvider:
                                 finish_reason = choice.get("finish_reason")
                                 if finish_reason:
                                     last_finish_reason = finish_reason
-                                if finish_reason == "length":
+                                if finish_reason and finish_reason != "stop":
                                     raise GenerationInvalidResponseError(
-                                        "Generation provider truncated stream (finish_reason=length)",
+                                        f"Generation stream stopped (finish_reason={finish_reason})",
                                         provider_http_status=response.status_code,
                                         provider_request_id=request_id,
-                                        finish_reason="length",
+                                        finish_reason=finish_reason,
                                         output_token_usage=last_usage,
                                         tokens_emitted=emitted,
                                     )
                                 delta = choice.get("delta") or {}
                                 token = delta.get("content") or ""
-                            except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+                                if not isinstance(token, str):
+                                    raise TypeError("delta.content must be a string")
+                            except (
+                                AttributeError,
+                                KeyError,
+                                IndexError,
+                                TypeError,
+                                json.JSONDecodeError,
+                            ) as exc:
                                 raise GenerationInvalidResponseError(
                                     "Generation provider returned an invalid stream",
                                     provider_http_status=response.status_code,
@@ -266,6 +322,14 @@ class GroqGenerationProvider:
                 raise
             except httpx.HTTPError as exc:
                 mapped = self._map_http_error(exc, tokens_emitted=emitted)
+                wait = (
+                    rate_limit_wait(exc.response)
+                    if isinstance(exc, httpx.HTTPStatusError)
+                    else None
+                )
+                if attempt == 0 and not emitted and wait is not None:
+                    await asyncio.sleep(wait)
+                    continue
                 retryable = isinstance(exc, (httpx.ConnectError, httpx.TimeoutException)) or (
                     isinstance(exc, httpx.HTTPStatusError)
                     and exc.response.status_code in {502, 503, 504}
