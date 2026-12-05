@@ -1149,3 +1149,18 @@ def test_wordnet_semantic_verification_grounded_vs_unsupported():
     assert val_bad.supported_claim_count == 1
     assert val_bad.unsupported_claim_count == 1
     assert "One or more factual claims were not semantically supported" in val_bad.warnings[0]
+
+
+@pytest.mark.parametrize("line", ['{"message": {"content": 7}, "done": true}', '{"message": "x"}'])
+def test_async_generator_rejects_non_string_content(line):
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=line)
+
+    generator = RAGGenerator(async_transport=httpx.MockTransport(handler))
+
+    async def collect() -> None:
+        async for _token in generator.generate_stream_async([]):
+            pass
+
+    with pytest.raises(RAGGenerationError, match="invalid stream"):
+        asyncio.run(collect())

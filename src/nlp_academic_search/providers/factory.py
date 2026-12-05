@@ -48,6 +48,8 @@ def build_provider_bundle(config: Settings = settings) -> ProviderBundle:
             retrieval=retrieval, generation=generation, reranker=None, verifier=verifier
         )
 
+    if config.generation_provider != "ollama":
+        raise ValueError("local profile requires GENERATION_PROVIDER=ollama")
     from nlp_academic_search.providers.generation.ollama import build_ollama_provider
     from nlp_academic_search.providers.retrieval.local import LocalRetrievalProvider
 

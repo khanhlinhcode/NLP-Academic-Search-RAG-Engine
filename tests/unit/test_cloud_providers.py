@@ -411,7 +411,10 @@ def test_groq_non_streaming_and_authorization_header():
         assert body["reasoning_effort"] == "low"
         assert body["max_completion_tokens"] == 128
         assert body["stream"] is False
-        return httpx.Response(200, json={"choices": [{"message": {"content": "Answer [1]."}}]})
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "Answer [1]."}, "finish_reason": "stop"}]},
+        )
 
     client = httpx.Client(
         base_url="https://api.groq.test/openai/v1", transport=httpx.MockTransport(handler)
@@ -425,7 +428,7 @@ async def test_groq_streaming_parses_deltas():
     def handler(_request: httpx.Request) -> httpx.Response:
         content = (
             'data: {"choices":[{"delta":{"content":"Grounded "}}]}\n\n'
-            'data: {"choices":[{"delta":{"content":"[1]."}}]}\n\n'
+            'data: {"choices":[{"delta":{"content":"[1]."},"finish_reason":"stop"}]}\n\n'
             "data: [DONE]\n\n"
         )
         return httpx.Response(200, text=content, headers={"content-type": "text/event-stream"})
@@ -463,7 +466,7 @@ async def test_groq_streaming_empty_choices_chunk_does_not_raise():
         content = (
             'data: {"choices":[{"delta":{"content":"WordNet synsets "}}]}\n\n'
             'data: {"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":10}}\n\n'
-            'data: {"choices":[{"delta":{"content":"improve retrieval [1]."}}]}\n\n'
+            'data: {"choices":[{"delta":{"content":"improve retrieval [1]."},"finish_reason":"stop"}]}\n\n'
             "data: [DONE]\n\n"
         )
         return httpx.Response(200, text=content, headers={"content-type": "text/event-stream"})
@@ -606,3 +609,64 @@ def test_groq_generate_finish_reason_length_raises():
     assert raised.value.finish_reason == "length"
     assert raised.value.provider_request_id == "req-length-gen"
     assert raised.value.output_token_usage == {"prompt_tokens": 80, "completion_tokens": 128}
+
+
+def _groq_with(handler):
+    client = httpx.Client(
+        base_url="https://api.groq.test/openai/v1", transport=httpx.MockTransport(handler)
+    )
+    return GroqGenerationProvider(groq_config(), client=client)
+
+
+@pytest.mark.parametrize(
+    "choice",
+    [
+        {"message": {"content": "Answer [1]."}, "finish_reason": "content_filter"},
+        {"message": {"content": "Answer [1]."}, "finish_reason": "tool_calls"},
+        {"message": {"content": "Answer [1]."}},
+        {"message": {"content": ["Answer [1]."]}, "finish_reason": "stop"},
+        {"message": {"content": 7}, "finish_reason": "stop"},
+        {"message": "Answer [1].", "finish_reason": "stop"},
+        "Answer [1].",
+    ],
+)
+def test_groq_rejects_bad_terminal_response(choice):
+    provider = _groq_with(lambda _request: httpx.Response(200, json={"choices": [choice]}))
+
+    with pytest.raises(GenerationInvalidResponseError):
+        provider.generate([])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "chunk",
+    [
+        '{"choices":[{"delta":{"content":"partial"}}]}',
+        '{"choices":[{"delta":{"content":"x"},"finish_reason":"content_filter"}]}',
+        '{"choices":[{"delta":{"content":7},"finish_reason":"stop"}]}',
+        '{"choices":["x"]}',
+        '["x"]',
+    ],
+)
+async def test_groq_stream_rejects_bad_terminal_state(chunk):
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=f"data: {chunk}\n\ndata: [DONE]\n\n")
+
+    provider = GroqGenerationProvider(groq_config(), async_transport=httpx.MockTransport(handler))
+
+    with pytest.raises(GenerationInvalidResponseError):
+        async for _token in provider.generate_stream_async([]):
+            pass
+
+
+def test_local_profile_rejects_groq_generation_provider():
+    from nlp_academic_search.providers.factory import build_provider_bundle
+
+    config = SimpleNamespace(
+        deployment_profile="local",
+        generation_provider="groq",
+        verification=SimpleNamespace(enabled=False),
+    )
+
+    with pytest.raises(ValueError, match="GENERATION_PROVIDER=ollama"):
+        build_provider_bundle(config)  # type: ignore[arg-type]

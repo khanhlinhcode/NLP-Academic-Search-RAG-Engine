@@ -128,6 +128,8 @@ class RAGGenerator:
                             if chunk.get("error"):
                                 raise RAGGenerationError("Ollama generation failed")
                             token = chunk.get("message", {}).get("content", "")
+                            if not isinstance(token, str):
+                                raise TypeError("message.content must be a string")
                             if token:
                                 emitted = True
                                 yield token
@@ -153,7 +155,7 @@ class RAGGenerator:
                     await asyncio.sleep(0.25)
                     continue
                 raise self._map_error(exc) from exc
-            except (json.JSONDecodeError, TypeError, RAGGenerationError) as exc:
+            except (AttributeError, json.JSONDecodeError, TypeError, RAGGenerationError) as exc:
                 if isinstance(exc, RAGGenerationError):
                     raise
                 raise RAGGenerationError("Ollama returned an invalid stream") from exc

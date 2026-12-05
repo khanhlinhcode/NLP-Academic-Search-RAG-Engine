@@ -154,8 +154,7 @@ class GroqGenerationProvider:
             finish_reason = choice.get("finish_reason")
             usage = payload.get("usage")
             message = choice.get("message") or {}
-            content = message.get("content") or ""
-            answer = content.strip()
+            content = message.get("content")
             if finish_reason == "length":
                 raise GenerationInvalidResponseError(
                     "Generation provider truncated response (finish_reason=length)",
@@ -164,6 +163,15 @@ class GroqGenerationProvider:
                     finish_reason="length",
                     output_token_usage=usage,
                 )
+            if finish_reason != "stop" or not isinstance(content, str | None):
+                raise GenerationInvalidResponseError(
+                    "Generation provider returned an invalid terminal state",
+                    provider_http_status=response.status_code,
+                    provider_request_id=self._request_id(response),
+                    finish_reason=finish_reason,
+                    output_token_usage=usage,
+                )
+            answer = (content or "").strip()
             if not answer:
                 raise GenerationInvalidResponseError(
                     "Generation provider returned an empty answer",
@@ -175,7 +183,13 @@ class GroqGenerationProvider:
             return answer
         except RAGGenerationError:
             raise
-        except (KeyError, IndexError, TypeError, json.JSONDecodeError, ValueError) as exc:
+        except (
+            AttributeError,
+            KeyError,
+            IndexError,
+            TypeError,
+            ValueError,
+        ) as exc:
             raise GenerationInvalidResponseError(
                 "Generation provider returned an invalid response",
                 provider_http_status=response.status_code if response is not None else None,
@@ -213,6 +227,15 @@ class GroqGenerationProvider:
                                 continue
                             raw = line.removeprefix("data:").strip()
                             if raw == "[DONE]":
+                                if last_finish_reason != "stop":
+                                    raise GenerationInvalidResponseError(
+                                        "Generation stream ended without finish_reason=stop",
+                                        provider_http_status=response.status_code,
+                                        provider_request_id=request_id,
+                                        finish_reason=last_finish_reason,
+                                        output_token_usage=last_usage,
+                                        tokens_emitted=emitted,
+                                    )
                                 completed_done = True
                                 return
                             try:
@@ -226,18 +249,26 @@ class GroqGenerationProvider:
                                 finish_reason = choice.get("finish_reason")
                                 if finish_reason:
                                     last_finish_reason = finish_reason
-                                if finish_reason == "length":
+                                if finish_reason and finish_reason != "stop":
                                     raise GenerationInvalidResponseError(
-                                        "Generation provider truncated stream (finish_reason=length)",
+                                        f"Generation stream stopped (finish_reason={finish_reason})",
                                         provider_http_status=response.status_code,
                                         provider_request_id=request_id,
-                                        finish_reason="length",
+                                        finish_reason=finish_reason,
                                         output_token_usage=last_usage,
                                         tokens_emitted=emitted,
                                     )
                                 delta = choice.get("delta") or {}
                                 token = delta.get("content") or ""
-                            except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+                                if not isinstance(token, str):
+                                    raise TypeError("delta.content must be a string")
+                            except (
+                                AttributeError,
+                                KeyError,
+                                IndexError,
+                                TypeError,
+                                json.JSONDecodeError,
+                            ) as exc:
                                 raise GenerationInvalidResponseError(
                                     "Generation provider returned an invalid stream",
                                     provider_http_status=response.status_code,
