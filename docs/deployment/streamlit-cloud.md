@@ -19,6 +19,10 @@ BACKEND_API_TOKEN = "<same token as Render>"
 the lightweight UI dependencies instead of the repository's complete development lockfile. Never
 commit `.streamlit/secrets.toml`.
 
+A code-only push does not reload modules already imported by the running app. Bump the
+`UI release` line in `scripts/requirements.txt` (or reboot from the dashboard) when releasing UI
+changes.
+
 If the UI still displays `localhost:8000`, the deployed branch is stale or `API_BASE_URL` was not
 saved. If it says the backend is waking, wait for Render's cold start and retry. A 401 means the two
 copies of `BACKEND_API_TOKEN` differ. Community Cloud apps also hibernate after inactivity and have

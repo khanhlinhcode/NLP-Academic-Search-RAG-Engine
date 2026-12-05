@@ -374,3 +374,37 @@ def test_same_model_check_is_not_presented_as_verified(monkeypatch):
 
     assert "Same-model check passed (not independently verified)" in rendered[0]
     assert "Evidence verified" not in rendered[0]
+
+
+def test_withheld_answer_shows_verification_numbers_without_draft_text(monkeypatch):
+    from nlp_academic_search.ui import app as ui_app
+
+    rendered: list[str] = []
+    monkeypatch.setattr(ui_app.st, "markdown", lambda body, **_kwargs: rendered.append(body))
+    check = {
+        "total_factual_claims": 3,
+        "supported_claim_count": 1,
+        "unsupported_claim_count": 1,
+        "insufficient_claim_count": 1,
+        "invalid_evidence_spans": [{"source_index": 0, "quote": "SECRET DRAFT"}],
+        "claims": [{"claim_text": "SECRET DRAFT"}],
+        "warnings": ["One or more factual answer sentences were omitted by the semantic verifier."],
+    }
+
+    ui_app.render_citation_verdict(
+        {
+            "citation_validation": {"valid": True},
+            "answer_status": "refused_unverified",
+            "initial_semantic_validation": check,
+            "semantic_validation": check,
+            "citation_repair_attempted": True,
+        }
+    )
+
+    markup = "".join(rendered)
+    for label in ("First draft", "After repair"):
+        assert (
+            f"{label}: 3 claims · 1 supported · 1 unsupported · 1 insufficient · "
+            "1 rejected quotes · verifier skipped sentences" in markup
+        )
+    assert "SECRET DRAFT" not in markup

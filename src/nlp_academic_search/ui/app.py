@@ -557,6 +557,20 @@ def verification_failure_detail(metadata: dict) -> str:
     return "The generated draft could not be verified against the retrieved evidence"
 
 
+def verification_numbers(check: dict) -> str:
+    """Counts only: claim and quote text may belong to a withheld draft."""
+    parts = [
+        f"{check.get('total_factual_claims', 0)} claims",
+        f"{check.get('supported_claim_count', 0)} supported",
+        f"{check.get('unsupported_claim_count', 0)} unsupported",
+        f"{check.get('insufficient_claim_count', 0)} insufficient",
+        f"{len(check.get('invalid_evidence_spans') or [])} rejected quotes",
+    ]
+    if any("omitted by the semantic verifier" in item for item in check.get("warnings") or []):
+        parts.append("verifier skipped sentences")
+    return " · ".join(parts)
+
+
 def render_citation_verdict(metadata: dict) -> None:
     citation = metadata.get("citation_validation") or {}
     if not citation:
@@ -598,6 +612,17 @@ def render_citation_verdict(metadata: dict) -> None:
         f"<strong>{label}</strong><span>{detail}</span></div>",
         unsafe_allow_html=True,
     )
+    repaired = metadata.get("citation_repair_attempted")
+    checks = [
+        ("First draft", metadata.get("initial_semantic_validation") if repaired else None),
+        ("After repair" if repaired else "Evidence check", semantic),
+    ]
+    lines = [f"{name}: {verification_numbers(check)}" for name, check in checks if check]
+    if lines:
+        st.markdown(
+            f'<div class="ledger-timing"><span>{"<br>".join(map(safe, lines))}</span></div>',
+            unsafe_allow_html=True,
+        )
 
 
 def render_ask(client: AcademicSearchClient, health: dict | None) -> None:
