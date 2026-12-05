@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from nlp_academic_search.api.main import create_app
+from nlp_academic_search.api.routes.rag import SemanticCheck, _status_for
 from nlp_academic_search.config import settings
 from nlp_academic_search.providers.generation.base import (
     GenerationInvalidResponseError,
@@ -15,6 +16,7 @@ from nlp_academic_search.providers.verification.base import (
     SemanticVerificationInvalidRequest,
     SemanticVerificationTimeout,
 )
+from nlp_academic_search.rag.citations import validate_citations
 from nlp_academic_search.rag.generator import ModelUnavailableError
 from nlp_academic_search.rag.verification import ClaimAssessment, SemanticValidation
 
@@ -979,3 +981,20 @@ def test_repair_streaming_done_event_metadata(services, monkeypatch):
     assert meta["initial_semantic_validation"]["valid"] is False
     assert "latencies" in meta
     assert meta["latencies"]["verification_ms"] >= 0
+
+
+@pytest.mark.parametrize(
+    ("independent", "expected"), [(True, "verified"), (False, "structurally_valid")]
+)
+def test_only_an_independent_verifier_can_mark_verified(monkeypatch, independent, expected):
+    enable_semantic_verification(monkeypatch)
+    answer = "The Transformer relies on attention [1]."
+    validation = (
+        SequencedVerifier([True])
+        .verify(answer, [], "q")
+        .model_copy(update={"verifier_independent": independent})
+    )
+
+    status = _status_for(answer, validate_citations(answer, 1), SemanticCheck(validation, True))
+
+    assert status == expected

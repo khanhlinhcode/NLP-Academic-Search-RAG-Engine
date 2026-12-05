@@ -356,3 +356,21 @@ def test_streamlit_native_theme_is_a_warm_light_fallback():
         "textColor": "#1d1d1a",
         "font": "sans serif",
     }
+
+
+def test_same_model_check_is_not_presented_as_verified(monkeypatch):
+    from nlp_academic_search.ui import app as ui_app
+
+    rendered: list[str] = []
+    monkeypatch.setattr(ui_app.st, "markdown", lambda body, **_kwargs: rendered.append(body))
+
+    ui_app.render_citation_verdict(
+        {
+            "citation_validation": {"valid": True},
+            "answer_status": "structurally_valid",
+            "semantic_validation": {"valid": True, "verifier_independent": False},
+        }
+    )
+
+    assert "Same-model check passed (not independently verified)" in rendered[0]
+    assert "Evidence verified" not in rendered[0]

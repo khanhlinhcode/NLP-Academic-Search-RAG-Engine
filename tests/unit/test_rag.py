@@ -401,7 +401,8 @@ def test_citation_validation_twelve_edge_cases():
     assert validate_citations("Claim supported. [1, 2]", 2).valid is True
     assert validate_citations("First claim [1]. Second claim [2].", 2).valid is True
     assert validate_citations("First claim. [1] Second claim. [2]", 2).valid is True
-    assert validate_citations("Smith et al. [1] reported the result.", 1).valid is True
+    assert validate_citations("Smith et al. reported the result [1].", 1).valid is True
+    assert validate_citations("Smith et al. [1] reported the result.", 1).valid is False
     assert validate_citations("The value was 3.14 [1].", 1).valid is True
     assert validate_citations("- First bullet. [1]", 1).valid is True
     assert validate_citations("- Second bullet [2].", 2).valid is True

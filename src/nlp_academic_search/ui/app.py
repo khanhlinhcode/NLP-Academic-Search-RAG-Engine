@@ -578,6 +578,11 @@ def render_citation_verdict(metadata: dict) -> None:
         detail = "Citation structure passed, but evidence support was not verified"
         css_class = "is-warning"
         dot_class = "warning"
+    elif semantic.get("valid") and semantic.get("verifier_independent") is False:
+        label = "Same-model check passed (not independently verified)"
+        detail = "The generator model also checked the evidence; read the sources"
+        css_class = "is-warning"
+        dot_class = "warning"
     elif citation.get("valid"):
         label = "Citation format valid"
         detail = "Semantic verification is unavailable or disabled"

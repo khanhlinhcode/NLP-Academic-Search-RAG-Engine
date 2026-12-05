@@ -16,6 +16,7 @@ from nlp_academic_search.data.loader import Paper
 from nlp_academic_search.rag.citations import factual_sentences, segment_sentences
 
 _CITATION = re.compile(r"\[((?:\d+\s*,\s*)*\d+)\]")
+_LIST_MARKER = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)")
 
 
 class EvidenceSpan(BaseModel):
@@ -68,9 +69,14 @@ def citation_indices(text: str) -> list[int]:
 
 def _quote_exists(paper: Paper, quote: str) -> bool:
     normalized_quote = normalize_evidence_text(quote)
-    return bool(normalized_quote) and any(
-        normalized_quote in normalize_evidence_text(value)
-        for value in (paper.title, paper.abstract)
+    # A single letter or word would "match" almost any source.
+    return (
+        len(normalized_quote) >= 8
+        and len(normalized_quote.split()) >= 2
+        and any(
+            normalized_quote in normalize_evidence_text(value)
+            for value in (paper.title, paper.abstract)
+        )
     )
 
 
@@ -78,13 +84,18 @@ def _assessment_claim_is_in_answer(claim: ClaimAssessment, answer: str) -> bool:
     return claim.claim_text in answer
 
 
+def _comparable_sentence(text: str) -> str:
+    without_tags = re.sub(rf"\s*{_CITATION.pattern}", "", text)
+    without_marker = _LIST_MARKER.sub("", without_tags)
+    return " ".join(unicodedata.normalize("NFKC", without_marker).split()).rstrip(" .!?")
+
+
 def _containing_sentence(claim_text: str, sentences: list[str]) -> str | None:
-    norm_claim = " ".join(unicodedata.normalize("NFKC", claim_text).split()).rstrip(".!?")
-    for sentence in sentences:
-        norm_sent = " ".join(unicodedata.normalize("NFKC", sentence).split()).rstrip(".!?")
-        if claim_text in sentence or (norm_claim and norm_claim in norm_sent):
-            return sentence
-    return None
+    """Match whole sentences only: a supported fragment must not cover the rest."""
+    wanted = _comparable_sentence(claim_text)
+    return next(
+        (sentence for sentence in sentences if _comparable_sentence(sentence) == wanted), None
+    )
 
 
 def validate_semantic_assessment(

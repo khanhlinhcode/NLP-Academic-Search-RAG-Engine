@@ -487,3 +487,52 @@ def test_semantic_verification_golden_fixture() -> None:
             independent=True,
         )
         assert result.valid is case["expected_valid"], case["id"]
+
+
+def test_partially_covered_compound_sentence_is_not_valid(sample_papers: list[Paper]) -> None:
+    answer = "Passage retrieval works via bi-encoders and is always perfect [1]."
+    fragment = claim(
+        "Passage retrieval works via bi-encoders",
+        cited=[1],
+        evidence=[EvidenceSpan(source_index=0, quote=sample_papers[0].abstract)],
+    )
+
+    result = validate(answer, sample_papers, [fragment])
+
+    assert result.valid is False
+    assert result.unsupported_claim_count >= 1
+
+
+def test_whole_sentence_claim_matches_without_tag_marker_or_punctuation(
+    sample_papers: list[Paper],
+) -> None:
+    answer = "- Passage retrieval works via bi-encoders [1]."
+    sentence = claim(
+        "Passage retrieval works via bi-encoders",
+        cited=[1],
+        evidence=[EvidenceSpan(source_index=0, quote=sample_papers[0].abstract)],
+    )
+
+    assert validate(answer, sample_papers, [sentence]).valid is True
+
+
+@pytest.mark.parametrize("quote", ["a", "retrieval"])
+def test_trivial_evidence_quote_is_invalid(sample_papers: list[Paper], quote: str) -> None:
+    answer = "Passage retrieval works via bi-encoders [1]."
+    span = EvidenceSpan(source_index=0, quote=quote)
+
+    result = validate(answer, sample_papers, [claim(answer, cited=[1], evidence=[span])])
+
+    assert result.valid is False
+    assert span in result.invalid_evidence_spans
+
+
+def test_citation_must_close_the_sentence() -> None:
+    assert validate_citations("Claim supported [1] but unsupported addendum.", 1).valid is False
+    assert validate_citations('The paper calls it "dense retrieval [1]".', 1).valid is True
+    assert validate_citations("Retrieval improves (see table [1]).", 1).valid is True
+    assert validate_citations("**Retrieval improves recall [1].**", 1).valid is True
+
+
+def test_cited_refusal_sentence_is_not_a_refusal() -> None:
+    assert is_refusal("Not enough evidence in the retrieved sources [1].") is False
