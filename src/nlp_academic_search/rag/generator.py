@@ -113,6 +113,7 @@ class RAGGenerator:
         emitted = False
         for attempt in range(2):
             try:
+                completed_done = False
                 async with httpx.AsyncClient(
                     transport=self.async_transport, timeout=self.timeout_seconds
                 ) as client:
@@ -130,6 +131,10 @@ class RAGGenerator:
                             if token:
                                 emitted = True
                                 yield token
+                            if chunk.get("done") is True:
+                                completed_done = True
+                if not completed_done:
+                    raise RAGGenerationError("Ollama stream closed prematurely without done marker")
                 return
             except asyncio.CancelledError:
                 raise

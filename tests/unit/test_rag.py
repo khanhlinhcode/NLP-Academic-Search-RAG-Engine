@@ -269,6 +269,21 @@ def test_async_generator_parses_ollama_stream():
     assert asyncio.run(collect()) == "AB"
 
 
+def test_async_generator_rejects_premature_close_without_done_marker():
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        body = json.dumps({"message": {"content": "partial"}, "done": False})
+        return httpx.Response(200, text=body)
+
+    generator = RAGGenerator(async_transport=httpx.MockTransport(handler))
+
+    async def collect() -> None:
+        async for _token in generator.generate_stream_async([]):
+            pass
+
+    with pytest.raises(RAGGenerationError, match="without done marker"):
+        asyncio.run(collect())
+
+
 def test_async_generator_maps_missing_model():
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404, request=request, text="model not found")
