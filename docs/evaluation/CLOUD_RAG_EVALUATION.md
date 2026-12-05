@@ -10,6 +10,9 @@ retrieval benchmark uses 5,183 different papers and must remain a separate resul
 `arxiv:cs/0107020`, and one out-of-domain refusal. The sample is too small and not independently
 human labelled. Its rates and one measured latency are **not CV quality metrics**.
 
+Both cases predate the `academic-grounding-v6` prompt and the whole-sentence, terminal-citation
+and independent-verifier rules, so they do not describe the current behaviour.
+
 Score only the recorded labels, without calling providers:
 
 ```bash

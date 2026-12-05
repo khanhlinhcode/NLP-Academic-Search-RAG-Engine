@@ -32,7 +32,11 @@ NLP Academic Search & RAG Engine giải quyết hai tác vụ trên cùng một 
 
 Hệ thống không chỉ kiểm tra citation có đúng định dạng. Khi semantic verification được bật, mỗi
 factual claim còn phải được ánh xạ tới evidence quote thuộc đúng nguồn đã dẫn. Server xác nhận quote
-thực sự tồn tại trong title hoặc abstract trước khi trả trạng thái `verified`.
+thực sự tồn tại trong title hoặc abstract. Trạng thái `verified` chỉ được gán khi verifier dùng model
+khác với generator.
+
+**Phạm vi:** chỉ title và abstract của corpus đã index (closed-world). Không đọc full-text, không
+web/arXiv fallback, không nhớ hội thoại trước. Ghi chú demo: [docs/INTERVIEW.md](docs/INTERVIEW.md).
 
 > [!IMPORTANT]
 > Đây là một **research/demo system theo hướng production**, không phải dịch vụ có production SLA.
@@ -75,6 +79,11 @@ token ở Secrets.
   và security tests.
 
 ## Performance & Benchmark Results
+
+> [!NOTE]
+> Đây là số liệu **lịch sử** của profile local trên SciFact tại commit `cb8d0bc`, trước các luật
+> kiểm chứng hiện tại. Chúng không phải chất lượng của cloud demo. **Mode 3 là mô phỏng policy tất
+> định** theo nhãn kỳ vọng của từng case (`scripts/benchmark_rag_modes.py`), không gọi LLM để repair.
 
 Hệ thống được đánh giá thực nghiệm độc lập và tái lập trên commit `cb8d0bc83b041f3ab04299b81c5015e44042a710` (tháng 11/2026). Toàn bộ mã nguồn kiểm thử, manifest dữ liệu và log thực thi được công bố đầy đủ tại [`docs/benchmarks/scifact-2026-11/`](docs/benchmarks/scifact-2026-11/).
 
@@ -169,7 +178,7 @@ Bảng dưới đây ghi nhận kết quả tổng hợp qua **3 lần chạy đ
 4. **Controlled Bounded Repair**: Khi một câu trả lời nháp thiếu trích dẫn hoặc chứa claim chưa được chứng thực, hệ thống kích hoạt tối đa 1 lượt sửa chữa có ràng buộc (1-pass repair) kèm feedback chi tiết từ validator.
 5. **Fail-Closed Refusal**: Nếu bản sửa chữa vẫn không vượt qua kiểm định bằng chứng, hệ thống thay thế toàn bộ bằng thông báo từ chối chuẩn (`"Not enough verified evidence in the retrieved sources."`), không bao giờ để lộ câu trả lời nháp chưa xác minh lên giao diện người dùng.
 6. **Actionable Diagnostics**: Giao diện UI phân định rõ ràng các trạng thái: thiếu bằng chứng truy xuất, nhà cung cấp LLM chưa sẵn sàng, model chưa tải về, timeout, hoặc vượt quota mà không làm lộ token/secrets.
-7. **Comprehensive Regression Suite**: Toàn bộ các ca biên (12 citation edge cases, Ollama fallback, UI diagnostics, SSE stream integrity) được bảo vệ bởi bộ kiểm thử tự động gồm 265 unit & security tests và 13 integration tests.
+7. **Comprehensive Regression Suite**: Toàn bộ các ca biên (12 citation edge cases, Ollama fallback, UI diagnostics, SSE stream integrity) được bảo vệ bởi bộ kiểm thử tự động gồm 375 unit & security tests và 16 integration tests (integration chạy riêng).
 
 ### Runtime and Resource Profiling
 
@@ -269,11 +278,12 @@ verified answer / refusal + Evidence ledger
 
 Các nguyên tắc grounding chính:
 
-1. Mỗi factual sentence phải có citation riêng; citation ở câu sau không bao phủ câu trước.
+1. Mỗi factual sentence phải có citation riêng ở cuối câu; citation giữa câu hoặc ở câu sau không được tính.
 2. Citation index phải nằm trong danh sách sources đã truy xuất.
 3. Retrieved paper content luôn là **untrusted evidence**, không phải instruction cho model.
-4. Semantic verifier trả strict structured output; server kiểm tra evidence quote bằng Unicode
-   NFKC, case-folding và whitespace normalization.
+4. Semantic verifier trả strict structured output, mỗi claim là trọn một câu; server kiểm tra
+   evidence quote (tối thiểu 8 ký tự, 2 từ) bằng Unicode NFKC, case-folding và whitespace
+   normalization, trên đúng đoạn abstract đã đưa cho generator.
 5. Draft không hợp lệ chỉ được repair tối đa một lần và không được thêm thông tin mới.
 6. Nếu final validation vẫn thất bại trong fail-closed mode, draft bị thay bằng refusal chuẩn.
 
@@ -495,8 +505,8 @@ Không đặt token thật trong shell history, README, source code hoặc commi
 
 | `metadata.answer_status` | Ý nghĩa |
 | --- | --- |
-| `verified` | Structural và semantic validation đều pass |
-| `structurally_valid` | Citation structure pass; semantic verification bị tắt |
+| `verified` | Structural và semantic validation đều pass, verifier khác model với generator |
+| `structurally_valid` | Citation structure pass; semantic verification bị tắt, hoặc chỉ được cùng model kiểm tra |
 | `verification_unavailable` | Structural pass; verifier không khả dụng và policy cho phép fail-open |
 | `refused_insufficient_context` | Retrieval không cung cấp đủ evidence |
 | `refused_unverified` | Draft hoặc bản repair không vượt final validation |
@@ -687,7 +697,7 @@ multi-instance production. Xem threat analysis tại [docs/security/threat-model
 
 - Demo corpus chỉ đại diện cho phần dữ liệu đã index; chất lượng Ask bị giới hạn bởi độ phủ và độ
   mới của title/abstract, không đọc toàn văn paper.
-- External benchmark chuẩn SciFact/BEIR và reranker calibration đầy đủ chưa được công bố.
+- Chưa có holdout cloud do người đánh giá; số SciFact là benchmark lịch sử của profile local.
 - Verifier có thể false-positive hoặc false-negative; dùng cùng model identifier với generator là
   non-independent verification và được ghi rõ trong metadata.
 - Exact quote validation chứng minh đoạn text tồn tại trong source, không chứng minh source đúng.
