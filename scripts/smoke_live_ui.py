@@ -93,6 +93,8 @@ def ask(browser: Any, name: str) -> dict[str, Any]:
     lines = app.inner_text("body").splitlines()
     alerts = [text.strip() for text in app.locator('[data-testid="stAlert"]').all_inner_texts()]
     page.close()
+    # A stage can read "Failed" before the final verdict renders, so re-read it.
+    verdict = next((v for v in VERDICTS if v in lines), verdict)
     detail = lines[lines.index(verdict) + 1] if verdict in lines else ""
     timing = next((line for line in lines if "total " in line), "")
     return {
