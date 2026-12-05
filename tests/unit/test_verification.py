@@ -19,12 +19,14 @@ from nlp_academic_search.providers.verification.base import (
     SemanticVerificationTimeout,
     SemanticVerificationUnavailable,
 )
-from nlp_academic_search.providers.verification.groq import GroqSemanticVerificationProvider
+from nlp_academic_search.providers.verification.groq import (
+    GroqSemanticVerificationProvider,
+    SentenceResponse,
+)
 from nlp_academic_search.rag.citations import is_refusal, validate_citations
 from nlp_academic_search.rag.verification import (
     ClaimAssessment,
     EvidenceSpan,
-    VerifierResponse,
     validate_semantic_assessment,
 )
 
@@ -234,12 +236,7 @@ def supported_payload(answer: str) -> dict:
                                     "factual": True,
                                     "cited_indices": [1],
                                     "verdict": "supported",
-                                    "evidence": [
-                                        {
-                                            "source_index": 0,
-                                            "quote": "Passage retrieval works via bi-encoders.",
-                                        }
-                                    ],
+                                    "evidence_sentence_ids": ["1.1"],
                                     "explanation": "The quote directly supports the claim.",
                                 }
                             ]
@@ -273,8 +270,7 @@ def test_groq_uses_strict_json_schema_and_parses_with_pydantic(sample_papers: li
         assert response_format["json_schema"]["strict"] is True
         schema = response_format["json_schema"]["schema"]
         assert schema["additionalProperties"] is False
-        assert schema["$defs"]["ClaimAssessment"]["additionalProperties"] is False
-        assert schema["$defs"]["EvidenceSpan"]["additionalProperties"] is False
+        assert schema["$defs"]["SentenceClaim"]["additionalProperties"] is False
         serialized_schema = json.dumps(schema)
         for unsupported in (
             "minLength",
@@ -296,7 +292,7 @@ def test_groq_uses_strict_json_schema_and_parses_with_pydantic(sample_papers: li
         assert "never chain-of-thought" in verifier_prompt
         assert "directly entails the complete claim" in verifier_prompt
         assert "Use insufficient when a claim is plausible" in verifier_prompt
-        assert "exact quote proves only that the text exists" in verifier_prompt
+        assert "sentence id proves only that the text exists" in verifier_prompt
         assert "same certainty, scope, comparison, and causal direction" in verifier_prompt
         return httpx.Response(200, json=supported_payload(answer))
 
@@ -317,13 +313,13 @@ def test_transport_schema_does_not_weaken_pydantic_response_limits() -> None:
                 "factual": True,
                 "cited_indices": [1],
                 "verdict": "supported",
-                "evidence": [{"source_index": 0, "quote": "Supported quote."}],
+                "evidence_sentence_ids": ["1.0"],
                 "explanation": "Supported.",
             }
         ]
     }
     with pytest.raises(ValidationError):
-        VerifierResponse.model_validate(oversized)
+        SentenceResponse.model_validate(oversized)
 
 
 def test_groq_rejects_invalid_schema(sample_papers: list[Paper]) -> None:
@@ -679,3 +675,63 @@ def test_rejected_quotes_are_classified_without_changing_the_verdict(
 
     assert result.valid is False
     assert result.failure_reasons == {reason: 1}
+
+
+def test_verifier_picks_sentence_ids_and_the_quote_is_taken_from_the_source() -> None:
+    paper = Paper(
+        id="p",
+        title="Fast rule learning",
+        abstract="Training is slow\nfor large corpora. Updating only $affected$ rule scores\n"
+        "makes it 10\\% faster.",
+    )
+    answer = "Updating only affected scores speeds up training [1]."
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(json.loads(request.content)["messages"][1]["content"]))
+        claim_json = {
+            "claim_text": answer,
+            "factual": True,
+            "cited_indices": [1],
+            "verdict": "supported",
+            "evidence_sentence_ids": ["1.2"],
+            "explanation": "Stated.",
+        }
+        content = json.dumps({"claims": [claim_json]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    result = _verifier_with(handler).verify(answer, [paper], "Why is it faster?")
+
+    assert sent[0]["sources"] == [
+        {
+            "citation_index": 1,
+            "sentences": [
+                {"id": "1.0", "text": "Fast rule learning"},
+                {"id": "1.1", "text": "Training is slow for large corpora."},
+                {
+                    "id": "1.2",
+                    "text": "Updating only $affected$ rule scores makes it 10\\% faster.",
+                },
+            ],
+        }
+    ]
+    assert result.valid is True
+    assert result.claims[0].evidence[0].quote == sent[0]["sources"][0]["sentences"][2]["text"]
+
+
+@pytest.mark.parametrize("sentence_id", ["1.9", "2.1", "not-an-id"])
+def test_an_unknown_sentence_id_is_not_evidence(
+    sample_papers: list[Paper], sentence_id: str
+) -> None:
+    answer = "Passage retrieval works via bi-encoders [1]."
+    payload = supported_payload(answer)
+    content = json.loads(payload["choices"][0]["message"]["content"])
+    content["claims"][0]["evidence_sentence_ids"] = [sentence_id]
+    payload["choices"][0]["message"]["content"] = json.dumps(content)
+
+    result = _verifier_with(lambda _request: httpx.Response(200, json=payload)).verify(
+        answer, sample_papers[:1], "How does retrieval work?"
+    )
+
+    assert result.valid is False
+    assert result.failure_reasons == {"quote_not_in_source": 1}
