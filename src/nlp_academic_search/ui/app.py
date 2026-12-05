@@ -568,6 +568,8 @@ def verification_numbers(check: dict) -> str:
     ]
     if any("omitted by the semantic verifier" in item for item in check.get("warnings") or []):
         parts.append("verifier skipped sentences")
+    if reasons := check.get("failure_reasons"):
+        parts.append("why: " + ", ".join(f"{name}×{count}" for name, count in reasons.items()))
     return " · ".join(parts)
 
 

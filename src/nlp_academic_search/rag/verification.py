@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -56,6 +57,8 @@ class SemanticValidation(BaseModel):
     verifier_model: str
     verifier_independent: bool
     warnings: list[str] = Field(default_factory=list)
+    # How many times each check rejected something; counts only, safe to show for withheld drafts.
+    failure_reasons: dict[str, int] = Field(default_factory=dict)
 
 
 # Typographic variants that NFKC keeps apart; models and arXiv text mix them freely.
@@ -132,6 +135,7 @@ def validate_semantic_assessment(
     valid_quotes = 0
     total_quotes = 0
     covered_sentences: set[str] = set()
+    reasons: Counter[str] = Counter()
     for claim in assessments:
         containing_sentence = _containing_sentence(claim.claim_text, answer_claim_sentences)
         if not _assessment_claim_is_in_answer(claim, answer) or (
@@ -139,6 +143,7 @@ def validate_semantic_assessment(
         ):
             invalid_spans.extend(claim.evidence)
             if claim.factual:
+                reasons["claim_not_a_sentence"] += 1
                 factual_claims += 1
                 unsupported += 1
                 checked.append(claim.model_copy(update={"verdict": "unsupported"}))
@@ -168,7 +173,14 @@ def validate_semantic_assessment(
             else:
                 invalid_spans.append(span)
                 claim_has_invalid_evidence = True
+                reasons[
+                    "quote_from_uncited_source" if quote_in_source else "quote_not_in_source"
+                ] += 1
         citations_supported = bool(cited) and cited == evidence_sources
+        if claim.verdict != "supported":
+            reasons[f"judged_{claim.verdict}"] += 1
+        elif not citations_supported and not claim_has_invalid_evidence:
+            reasons["cited_source_without_quote"] += 1
         if claim.verdict == "supported" and citations_supported and not claim_has_invalid_evidence:
             supported += 1
         elif claim.verdict == "unsupported":
@@ -182,6 +194,7 @@ def validate_semantic_assessment(
     missing_sentences = set(answer_claim_sentences) - covered_sentences
     if missing_sentences:
         unsupported += len(missing_sentences)
+        reasons["sentence_skipped"] = len(missing_sentences)
     total_factual = factual_claims + len(missing_sentences)
     coverage = supported / total_factual if total_factual else 0.0
     quote_validity = valid_quotes / total_quotes if total_quotes else 0.0
@@ -222,6 +235,7 @@ def validate_semantic_assessment(
         verifier_model=model,
         verifier_independent=independent,
         warnings=warnings,
+        failure_reasons=dict(reasons),
     )
 
 
