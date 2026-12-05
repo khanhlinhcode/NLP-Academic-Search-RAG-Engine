@@ -50,6 +50,7 @@ Nhãn trạng thái: `verified` chỉ khi verifier khác model với generator; 
 - Quote khớp nguyên văn không chứng minh suy luận đúng, càng không chứng minh paper đúng.
 - Escape ngăn dữ liệu đóng delimiter, không ngăn được mọi kiểu prompt injection.
 - Rate limit nằm trong memory một process; free tier không có SLA.
+- Groq free tier giới hạn theo từng model (8K token/phút, 200K/ngày): chỉ vài câu Ask mỗi phút. Gặp 429 ngắn (tối đa 20s) server chờ rồi thử lại một lần; lâu hơn thì từ chối. Vì thế đừng bấm Ask liên tục khi demo.
 
 ## Nếu có thêm thời gian
 

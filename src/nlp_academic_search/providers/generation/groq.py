@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -17,6 +18,29 @@ from nlp_academic_search.providers.generation.base import (
     ModelUnavailableError,
     RAGGenerationError,
 )
+
+# Free-tier token buckets refill within a minute; longer waits are reported to the user instead.
+MAX_RATE_LIMIT_WAIT_SECONDS = 20.0
+
+
+def rate_limit_wait(response: httpx.Response) -> float | None:
+    """Seconds worth waiting before one retry of a 429, or None to give up."""
+    if response.status_code != 429:
+        return None
+    try:
+        wait = float(response.headers["retry-after"])
+    except (KeyError, ValueError):
+        return None
+    return max(0.0, wait) if wait <= MAX_RATE_LIMIT_WAIT_SECONDS else None
+
+
+def post_with_rate_limit_retry(client: httpx.Client, url: str, **kwargs: Any) -> httpx.Response:
+    response = client.post(url, **kwargs)
+    wait = rate_limit_wait(response)
+    if wait is None:
+        return response
+    time.sleep(wait)
+    return client.post(url, **kwargs)
 
 
 class GroqGenerationProvider:
@@ -135,7 +159,8 @@ class GroqGenerationProvider:
     def generate(self, messages: list[dict[str, str]], temperature: float = 0.2) -> str:
         response: httpx.Response | None = None
         try:
-            response = self._client.post(
+            response = post_with_rate_limit_retry(
+                self._client,
                 "/chat/completions",
                 json=self._payload(messages, temperature, stream=False),
                 headers=self._headers(self._api_key),
@@ -297,6 +322,14 @@ class GroqGenerationProvider:
                 raise
             except httpx.HTTPError as exc:
                 mapped = self._map_http_error(exc, tokens_emitted=emitted)
+                wait = (
+                    rate_limit_wait(exc.response)
+                    if isinstance(exc, httpx.HTTPStatusError)
+                    else None
+                )
+                if attempt == 0 and not emitted and wait is not None:
+                    await asyncio.sleep(wait)
+                    continue
                 retryable = isinstance(exc, (httpx.ConnectError, httpx.TimeoutException)) or (
                     isinstance(exc, httpx.HTTPStatusError)
                     and exc.response.status_code in {502, 503, 504}

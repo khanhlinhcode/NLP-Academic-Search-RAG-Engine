@@ -536,3 +536,60 @@ def test_citation_must_close_the_sentence() -> None:
 
 def test_cited_refusal_sentence_is_not_a_refusal() -> None:
     assert is_refusal("Not enough evidence in the retrieved sources [1].") is False
+
+
+def _verifier_with(handler) -> GroqSemanticVerificationProvider:
+    return GroqSemanticVerificationProvider(
+        groq_config(),
+        verifier_config(),
+        client=httpx.Client(
+            base_url="https://api.groq.test/openai/v1", transport=httpx.MockTransport(handler)
+        ),
+    )
+
+
+def _empty_assessment_response() -> httpx.Response:
+    return httpx.Response(200, json={"choices": [{"message": {"content": '{"claims": []}'}}]})
+
+
+def test_verifier_waits_out_a_short_rate_limit(sample_papers: list[Paper]) -> None:
+    responses = [httpx.Response(429, headers={"retry-after": "0"}), _empty_assessment_response()]
+
+    result = _verifier_with(lambda _request: responses.pop(0)).verify(
+        "A factual answer [1].", sample_papers, "Question?"
+    )
+
+    assert responses == []
+    assert result.valid is False
+
+
+def test_verifier_does_not_wait_for_a_long_rate_limit(sample_papers: list[Paper]) -> None:
+    calls = []
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(429, headers={"retry-after": "600"})
+
+    with pytest.raises(SemanticVerificationRateLimited):
+        _verifier_with(handler).verify("A factual answer [1].", sample_papers, "Question?")
+    assert len(calls) == 1
+
+
+def test_verifier_leaves_room_for_reasoning_tokens(sample_papers: list[Paper]) -> None:
+    bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return _empty_assessment_response()
+
+    provider = GroqSemanticVerificationProvider(
+        groq_config().model_copy(update={"reasoning_effort": "low"}),
+        verifier_config(),
+        client=httpx.Client(
+            base_url="https://api.groq.test/openai/v1", transport=httpx.MockTransport(handler)
+        ),
+    )
+    provider.verify("A factual answer [1].", sample_papers, "Question?")
+
+    assert bodies[0]["max_completion_tokens"] >= 2048
+    assert bodies[0]["reasoning_effort"] == "low"

@@ -11,6 +11,7 @@ import httpx
 
 from nlp_academic_search.config import GroqConfig, VerificationConfig
 from nlp_academic_search.data.loader import Paper
+from nlp_academic_search.providers.generation.groq import post_with_rate_limit_retry
 from nlp_academic_search.providers.verification.base import (
     SemanticVerificationAuthenticationError,
     SemanticVerificationInvalidRequest,
@@ -76,7 +77,9 @@ class GroqSemanticVerificationProvider:
     ) -> None:
         self.model_name = config.model_name
         self.timeout_seconds = config.timeout_seconds
-        self.max_output_tokens = groq.max_output_tokens
+        # Reasoning tokens share this budget with one JSON entry per answer sentence.
+        self.max_output_tokens = max(groq.max_output_tokens, 2048)
+        self.reasoning_effort = groq.reasoning_effort
         self.verifier_independent = self.model_name != (generation_model_name or groq.model_name)
         self._api_key = groq.api_key
         self._failure_count = 0
@@ -187,9 +190,13 @@ class GroqSemanticVerificationProvider:
             "stream": False,
             "response_format": {"type": "json_schema", "json_schema": self._schema()},
         }
+        if self.reasoning_effort is not None:
+            payload["reasoning_effort"] = self.reasoning_effort
         response: httpx.Response | None = None
         try:
-            response = self._client.post("/chat/completions", json=payload, headers=self._headers())
+            response = post_with_rate_limit_retry(
+                self._client, "/chat/completions", json=payload, headers=self._headers()
+            )
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"]
             parsed = VerifierResponse.model_validate_json(content)

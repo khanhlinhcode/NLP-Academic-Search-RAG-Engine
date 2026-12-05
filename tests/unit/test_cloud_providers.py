@@ -670,3 +670,37 @@ def test_local_profile_rejects_groq_generation_provider():
 
     with pytest.raises(ValueError, match="GENERATION_PROVIDER=ollama"):
         build_provider_bundle(config)  # type: ignore[arg-type]
+
+
+def _rate_limited_then(ok: httpx.Response):
+    responses = [httpx.Response(429, headers={"retry-after": "0"}), ok]
+    return responses, lambda _request: responses.pop(0)
+
+
+def test_groq_generate_waits_out_a_short_rate_limit():
+    responses, handler = _rate_limited_then(
+        httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "Answer [1]."}, "finish_reason": "stop"}]},
+        )
+    )
+
+    assert _groq_with(handler).generate([]) == "Answer [1]."
+    assert responses == []
+
+
+@pytest.mark.asyncio
+async def test_groq_stream_waits_out_a_short_rate_limit():
+    responses, handler = _rate_limited_then(
+        httpx.Response(
+            200,
+            text='data: {"choices":[{"delta":{"content":"A [1]."},"finish_reason":"stop"}]}\n\n'
+            "data: [DONE]\n\n",
+        )
+    )
+    provider = GroqGenerationProvider(groq_config(), async_transport=httpx.MockTransport(handler))
+
+    tokens = [token async for token in provider.generate_stream_async([])]
+
+    assert tokens == ["A [1]."]
+    assert responses == []
