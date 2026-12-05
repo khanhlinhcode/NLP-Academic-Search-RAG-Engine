@@ -27,8 +27,10 @@ claims outside the corpus, or multi-tenant production use without additional con
 - Generator output: text or SSE tokens with numbered citations.
 - Layer 1 citation validation is sentence-scoped and structural. It detects invalid indices and
   uncited factual sentences, but does not prove semantic entailment.
-- Layer 2 semantic verification decomposes factual content into claims, requires strict structured
-  output and exact evidence quotes, and validates each quote against the cited title or abstract.
+- Layer 2 semantic verification decomposes factual content into claims and requires strict
+  structured output. The verifier selects numbered source sentences; the server copies their text
+  and validates it against the cited title or abstract. Because the quote is copied by code, the
+  check no longer tests the verifier's own transcription; support rests on its entailment judgement.
 - Both enabled layers share one bounded repair budget. In fail-closed mode, an answer that remains
   invalid is replaced by a refusal rather than served as ready.
 - Verification by the same model identifier as generation is explicitly marked non-independent.

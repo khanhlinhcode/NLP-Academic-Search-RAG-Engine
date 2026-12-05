@@ -36,13 +36,6 @@ class ClaimAssessment(BaseModel):
     explanation: str = Field(max_length=1000)
 
 
-class VerifierResponse(BaseModel):
-    """The only JSON object accepted from a semantic-verification provider."""
-
-    model_config = ConfigDict(extra="forbid")
-    claims: list[ClaimAssessment]
-
-
 class SemanticValidation(BaseModel):
     valid: bool
     total_factual_claims: int

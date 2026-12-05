@@ -31,8 +31,8 @@ NLP Academic Search & RAG Engine giải quyết hai tác vụ trên cùng một 
 | **Ask** | Tổng hợp câu trả lời từ evidence đã truy xuất | Answer streaming, citation, trạng thái kiểm chứng và Evidence ledger |
 
 Hệ thống không chỉ kiểm tra citation có đúng định dạng. Khi semantic verification được bật, mỗi
-factual claim còn phải được ánh xạ tới evidence quote thuộc đúng nguồn đã dẫn. Server xác nhận quote
-thực sự tồn tại trong title hoặc abstract. Trạng thái `verified` chỉ được gán khi verifier dùng model
+factual claim còn phải được ánh xạ tới câu evidence thuộc đúng nguồn đã dẫn. Verifier chỉ chọn mã
+câu; server tự lấy nguyên văn câu đó từ title hoặc abstract nên quote không thể bị viết lại. Trạng thái `verified` chỉ được gán khi verifier dùng model
 khác với generator.
 
 **Phạm vi:** chỉ title và abstract của corpus đã index (closed-world). Không đọc full-text, không
@@ -178,7 +178,7 @@ Bảng dưới đây ghi nhận kết quả tổng hợp qua **3 lần chạy đ
 4. **Controlled Bounded Repair**: Khi một câu trả lời nháp thiếu trích dẫn hoặc chứa claim chưa được chứng thực, hệ thống kích hoạt tối đa 1 lượt sửa chữa có ràng buộc (1-pass repair) kèm feedback chi tiết từ validator.
 5. **Fail-Closed Refusal**: Nếu bản sửa chữa vẫn không vượt qua kiểm định bằng chứng, hệ thống thay thế toàn bộ bằng thông báo từ chối chuẩn (`"Not enough verified evidence in the retrieved sources."`), không bao giờ để lộ câu trả lời nháp chưa xác minh lên giao diện người dùng.
 6. **Actionable Diagnostics**: Giao diện UI phân định rõ ràng các trạng thái: thiếu bằng chứng truy xuất, nhà cung cấp LLM chưa sẵn sàng, model chưa tải về, timeout, hoặc vượt quota mà không làm lộ token/secrets.
-7. **Comprehensive Regression Suite**: Toàn bộ các ca biên (12 citation edge cases, Ollama fallback, UI diagnostics, SSE stream integrity) được bảo vệ bởi bộ kiểm thử tự động gồm 394 unit & security tests và 16 integration tests (integration chạy riêng).
+7. **Comprehensive Regression Suite**: Toàn bộ các ca biên (12 citation edge cases, Ollama fallback, UI diagnostics, SSE stream integrity) được bảo vệ bởi bộ kiểm thử tự động gồm 399 unit & security tests và 16 integration tests (integration chạy riêng).
 
 ### Runtime and Resource Profiling
 
@@ -281,9 +281,10 @@ Các nguyên tắc grounding chính:
 1. Mỗi factual sentence phải có citation riêng ở cuối câu; citation giữa câu hoặc ở câu sau không được tính.
 2. Citation index phải nằm trong danh sách sources đã truy xuất.
 3. Retrieved paper content luôn là **untrusted evidence**, không phải instruction cho model.
-4. Semantic verifier trả strict structured output, mỗi claim là trọn một câu; server kiểm tra
-   evidence quote (tối thiểu 8 ký tự, 2 từ) bằng Unicode NFKC, case-folding và whitespace
-   normalization, trên đúng đoạn abstract đã đưa cho generator.
+4. Semantic verifier trả strict structured output, mỗi claim là trọn một câu và evidence là mã câu
+   nguồn; server thay mã bằng nguyên văn, trên đúng đoạn abstract đã đưa cho generator, rồi vẫn
+   kiểm tra quote (tối thiểu 8 ký tự, 2 từ) bằng Unicode NFKC, case-folding và whitespace
+   normalization.
 5. Draft không hợp lệ chỉ được repair tối đa một lần và không được thêm thông tin mới.
 6. Nếu final validation vẫn thất bại trong fail-closed mode, draft bị thay bằng refusal chuẩn.
 
