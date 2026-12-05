@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 from collections.abc import Callable
@@ -29,6 +30,10 @@ T = TypeVar("T")
 
 class ServiceTimeoutError(RuntimeError):
     pass
+
+
+# How long a request queues for the generation slot before being told to retry.
+GENERATION_QUEUE_SECONDS = 30.0
 
 
 class ServiceBusyError(RuntimeError):
@@ -147,8 +152,16 @@ class ServiceContainer:
         return results[:top_k], warnings, method
 
     def acquire_generation(self) -> None:
-        if not self.generation_slots.acquire(blocking=False):
+        if not self.generation_slots.acquire(timeout=GENERATION_QUEUE_SECONDS):
             raise ServiceBusyError("Generation capacity is busy; retry shortly")
+
+    async def acquire_generation_async(self) -> None:
+        # Polling keeps the event loop free and cannot leak a slot if the client disconnects.
+        deadline = time.monotonic() + GENERATION_QUEUE_SECONDS
+        while not self.generation_slots.acquire(blocking=False):
+            if time.monotonic() >= deadline:
+                raise ServiceBusyError("Generation capacity is busy; retry shortly")
+            await asyncio.sleep(0.2)
 
     def release_generation(self) -> None:
         self.generation_slots.release()

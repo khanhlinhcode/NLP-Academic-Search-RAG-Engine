@@ -858,7 +858,7 @@ def ask_question_stream(
                     "retrieval_ms": round(retrieval_ms, 2),
                 },
             )
-            services.acquire_generation()
+            await services.acquire_generation_async()
             acquired = True
             if services.rag_generator is None:
                 raise ModelUnavailableError("Generation provider is not configured")

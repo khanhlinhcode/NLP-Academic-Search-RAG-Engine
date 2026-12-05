@@ -1,4 +1,5 @@
 import json
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1008,3 +1009,35 @@ def test_blank_question_and_inverted_year_range_are_rejected(services):
     assert blank.status_code == 422
     assert inverted.status_code == 422
     assert "year_from" in inverted.json()["error"]["message"]
+
+
+@pytest.mark.parametrize("path", ["/api/v1/ask", "/api/v1/ask/stream"])
+def test_ask_waits_for_a_busy_generation_slot_instead_of_failing(services, monkeypatch, path):
+    monkeypatch.setattr(services, "ollama_available", lambda: True)
+    services.generation_slots = threading.BoundedSemaphore(1)
+    services.generation_slots.acquire()
+    release = threading.Timer(0.5, services.generation_slots.release)
+
+    with TestClient(create_app(services)) as client:
+        release.start()
+        response = client.post(
+            path, json={"question": "How does attention replace recurrence?", "top_k": 1}
+        )
+
+    assert response.status_code == 200
+    assert "capacity_busy" not in response.text
+
+
+@pytest.mark.parametrize("path", ["/api/v1/ask", "/api/v1/ask/stream"])
+def test_ask_reports_busy_when_the_slot_stays_taken(services, monkeypatch, path):
+    monkeypatch.setattr(services, "ollama_available", lambda: True)
+    monkeypatch.setattr("nlp_academic_search.api.services.GENERATION_QUEUE_SECONDS", 0.3)
+    services.generation_slots = threading.BoundedSemaphore(1)
+    services.generation_slots.acquire()
+
+    with TestClient(create_app(services)) as client:
+        response = client.post(
+            path, json={"question": "How does attention replace recurrence?", "top_k": 1}
+        )
+
+    assert "capacity_busy" in response.text
