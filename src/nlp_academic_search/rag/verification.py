@@ -68,10 +68,13 @@ _TYPOGRAPHY = str.maketrans(
 )
 
 
+def _fold_typography(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", value).translate(_TYPOGRAPHY).split())
+
+
 def normalize_evidence_text(value: str) -> str:
     """Lossless-enough comparison normalizer: no fuzzy or embedding matching."""
-    folded = unicodedata.normalize("NFKC", value).translate(_TYPOGRAPHY)
-    return " ".join(folded.casefold().split())
+    return _fold_typography(value).casefold()
 
 
 def citation_indices(text: str) -> list[int]:
@@ -92,13 +95,13 @@ def _quote_exists(paper: Paper, quote: str) -> bool:
 
 
 def _assessment_claim_is_in_answer(claim: ClaimAssessment, answer: str) -> bool:
-    return normalize_evidence_text(claim.claim_text) in normalize_evidence_text(answer)
+    return _fold_typography(claim.claim_text) in _fold_typography(answer)
 
 
 def _comparable_sentence(text: str) -> str:
     without_tags = re.sub(rf"\s*{_CITATION.pattern}", "", text)
     without_marker = _LIST_MARKER.sub("", without_tags)
-    return normalize_evidence_text(without_marker).rstrip(" .!?")
+    return _fold_typography(without_marker).rstrip(" .!?")
 
 
 def _containing_sentence(claim_text: str, sentences: list[str]) -> str | None:
