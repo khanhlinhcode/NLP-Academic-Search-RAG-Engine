@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from nlp_academic_search.config import settings
 from nlp_academic_search.search.hybrid_search import FusionMethod
 from nlp_academic_search.search.index_manifest import IndexCompatibilityError, IndexManifest
 from nlp_academic_search.search.models import SearchFilters, SearchResult
@@ -80,3 +81,18 @@ def test_reranker_preserves_component_scores(papers):
     reranked = Reranker(model=FakeCrossEncoder()).rerank("retrieval", candidates, top_k=1)
     assert reranked[0].paper == papers[1]
     assert reranked[0].reranker_score == pytest.approx(0.9)
+
+
+def test_semantic_filter_looks_beyond_candidate_pool(semantic, monkeypatch):
+    monkeypatch.setattr(settings, "search_candidate_pool", 1)
+    ranked = semantic.search("attention transformer", top_k=len(semantic.papers))
+    # Lowest-ranked paper that has an author: outside a candidate pool of one.
+    last = next(result.paper for result in reversed(ranked) if result.paper.authors)
+    assert last.id != ranked[0].paper.id
+
+    results = semantic.search(
+        "attention transformer", top_k=1, filters=SearchFilters(author=last.authors[0])
+    )
+
+    assert results
+    assert last.authors[0] in results[0].paper.authors

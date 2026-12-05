@@ -998,3 +998,13 @@ def test_only_an_independent_verifier_can_mark_verified(monkeypatch, independent
     status = _status_for(answer, validate_citations(answer, 1), SemanticCheck(validation, True))
 
     assert status == expected
+
+
+def test_blank_question_and_inverted_year_range_are_rejected(services):
+    with TestClient(create_app(services)) as client:
+        blank = client.post("/api/v1/ask", json={"question": "        "})
+        inverted = client.get("/api/v1/search/bm25?q=attention&year_from=2025&year_to=2020")
+
+    assert blank.status_code == 422
+    assert inverted.status_code == 422
+    assert "year_from" in inverted.json()["error"]["message"]

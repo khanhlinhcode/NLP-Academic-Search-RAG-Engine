@@ -172,11 +172,14 @@ class SemanticSearcher:
     ) -> list[SearchResult]:
         if top_k < 1 or not query.strip():
             return []
+        active_filters = filters or SearchFilters()
         candidate_k = min(len(self.papers), max(top_k, settings.search.candidate_pool))
+        if active_filters != SearchFilters():
+            # simplified: filtered queries scan the whole corpus, fine for a few thousand papers.
+            candidate_k = len(self.papers)
         with self._inference_lock:
             scores, indices = self.index.search(self.get_query_embedding(query), candidate_k)
         results = []
-        active_filters = filters or SearchFilters()
         for score, index in zip(scores[0], indices[0], strict=True):
             if index < 0:
                 continue

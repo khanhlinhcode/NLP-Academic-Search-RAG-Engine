@@ -365,7 +365,7 @@ def render_search(client: AcademicSearchClient, health: dict | None) -> None:
             for warning in response.get("warnings", []):
                 st.warning(str(warning), icon=None)
             st.markdown(
-                f'<div class="result-summary"><strong>{response.get("total_results", 0)} papers</strong>'
+                f'<div class="result-summary"><strong>{response.get("total_results", 0)} shown</strong>'
                 f"<span>{safe(str(response.get('method', 'hybrid')).upper())}</span>"
                 f"<span>Retrieved in {format_duration(response.get('latency_ms'))}</span></div>",
                 unsafe_allow_html=True,
