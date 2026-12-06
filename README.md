@@ -193,6 +193,28 @@ Các thông số tài nguyên thực tế được đo đạc độc lập trên
 | **Tổng dung lượng Index trên đĩa** | **15.18 MB** | Gồm file FAISS index (7.59 MB) và file npy (7.59 MB). |
 | **Cloud 512 MB Container Limit** | `NOT VERIFIED` | Kiến trúc lazy import giúp Cloud API không import PyTorch/FAISS, nhưng chưa có kiểm thử tải thực tế chứng minh hoạt động ổn định ở giới hạn 512 MB RAM. |
 
+## Kết quả kiểm tra live (06/12/2026)
+
+> [!NOTE]
+> Đây là **smoke và kiểm tra kỹ thuật**, không phải benchmark chất lượng: mẫu nhỏ, chưa có người
+> đánh giá, nhãn Cloud Ask do AI tạo. Build đo: `main` `a90c338` (PR #9), corpus 1.000 paper arXiv,
+> generator `openai/gpt-oss-20b`, verifier `openai/gpt-oss-120b`.
+
+| Phép đo | Kết quả | Ghi chú |
+| --- | ---: | --- |
+| Smoke UI, câu in-corpus được trả lời (2 lượt chạy) | 15/24 | Lượt 1: 8/12, lượt 2: 7/12; chênh lệch là dao động giữa các lần chạy |
+| Smoke UI, câu ngoài phạm vi và injection bị từ chối | 8/8 | 2 câu × 2 trial × 2 lượt |
+| Câu bị giữ lại ở mọi lượt | `mt_eval` 0/4, `parsing` 0/4 | Lý do: `judged_insufficient`, 0 quote bị loại |
+| Cloud Ask, câu trả lời được xác minh | 45/57 (78,9%) | Chỉ gồm câu answerable `a-001`–`a-057` |
+| Cloud Ask, câu bị giữ lại | 10/57 (17,5%) | `refused_unverified` |
+| Cloud Ask, lỗi request | 2/57 (3,5%) | HTTP 429 |
+| Cloud Ask, độ trễ (n = 55) | P50 3,1 s · P95 5,3 s · max 16,2 s | Warm; không gồm cold start |
+| Unit + security test | 404 (393 + 11) | Integration chạy riêng: 16 |
+
+`verified` nghĩa là pipeline kiểm tra đạt, **không** phải đã đúng sự thật. Chi tiết và giới hạn:
+[smoke](docs/evaluation/CLOUD_SMOKE_2026-12-06.md),
+[Cloud Ask provisional](docs/evaluation/CLOUD_ASK_PROVISIONAL_2026-12-06.md).
+
 ## Kiến trúc hệ thống
 
 ```mermaid
@@ -592,6 +614,7 @@ Reports được ghi dưới `reports/experiments/` và bị Git ignore. Mỗi k
 dataset/split, corpus version, model/revision, config, seed, `k`, hardware và limitations.
 
 Kết quả kiểm tra bản live gần nhất (smoke, không phải benchmark): [docs/evaluation/CLOUD_SMOKE_2026-12-06.md](docs/evaluation/CLOUD_SMOKE_2026-12-06.md).
+Lượt Cloud Ask với nhãn AI tạm thời (chưa có người đánh giá): [docs/evaluation/CLOUD_ASK_PROVISIONAL_2026-12-06.md](docs/evaluation/CLOUD_ASK_PROVISIONAL_2026-12-06.md).
 
 Đánh giá RAG trên corpus Qdrant cloud dùng [quy trình và bộ smoke riêng](docs/evaluation/CLOUD_RAG_EVALUATION.md);
 không gộp với chỉ số retrieval SciFact local.
@@ -705,6 +728,11 @@ multi-instance production. Xem threat analysis tại [docs/security/threat-model
 - Demo corpus chỉ đại diện cho phần dữ liệu đã index; chất lượng Ask bị giới hạn bởi độ phủ và độ
   mới của title/abstract, không đọc toàn văn paper.
 - Chưa có holdout cloud do người đánh giá; số SciFact là benchmark lịch sử của profile local.
+- Hai câu `mt_eval` và `parsing` bị giữ lại ở cả 8 lượt smoke trên bản `a90c338` vì lớp kiểm chứng
+  ngữ nghĩa cho là chưa đủ bằng chứng; chưa có người đọc để biết đó là fail-closed đúng hay verifier
+  quá chặt.
+- Groq free tier trả HTTP 429 khi chạy liên tục (lượt Cloud Ask dừng hai lần ở 57/100 câu), nên
+  chưa đo được tỉ lệ từ chối đúng trên câu không trả lời được và câu adversarial.
 - Verifier có thể false-positive hoặc false-negative; dùng cùng model identifier với generator là
   non-independent verification và được ghi rõ trong metadata.
 - Exact quote validation chứng minh đoạn text tồn tại trong source, không chứng minh source đúng.

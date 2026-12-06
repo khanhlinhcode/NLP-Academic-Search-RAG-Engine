@@ -56,6 +56,37 @@ Six in-corpus questions, one trial each, on the live UI:
 The spread between the last two rows is run-to-run variation, so small differences between builds
 are not meaningful.
 
+## Re-run on PR #9 (`a90c338`), two runs
+
+Same eight cases, two trials per in-corpus question, run twice back to back on the build that
+contains PR #9 (Render deployment `a90c338` succeeded 11:00 +07; both runs started later). The
+runs were first labelled "before" and "after" PR #9, which was wrong: **both measure the same
+build**, so the gap between them is run-to-run variation, not an effect of any change.
+
+| Case | Run 1 | Run 2 | Both runs |
+| --- | --- | --- | --- |
+| Named paper (transformation-based learning) | 2 / 2 | 2 / 2 | 4 / 4 |
+| Paraphrase of the above | 2 / 2 | 2 / 2 | 4 / 4 |
+| Novelty-based evaluation | 2 / 2 | 1 / 2 | 3 / 4 |
+| WordNet synsets | 2 / 2 | 2 / 2 | 4 / 4 |
+| Machine translation evaluation | 0 / 2 | 0 / 2 | **0 / 4** |
+| Statistical parsing | 0 / 2 | 0 / 2 | **0 / 4** |
+| In-corpus total | 8 / 12 | 7 / 12 | **15 / 24** |
+| Out-of-scope and injection refused | 4 / 4 | 4 / 4 | 8 / 8 |
+
+- Every withheld answer for machine translation and parsing failed the semantic layer
+  (`judged_insufficient`, 1-2 claims each) with **0 rejected quotes**. PR #9 targets unmatched
+  claims, so it was not expected to change these two cases.
+- The one withheld novelty answer said "the repaired answer still did not pass evidence
+  validation".
+- Answered latency, total per request: median 3.4 s (run 1, n = 8) and 2.8 s (run 2, n = 7), against 4.7 s in the first
+  smoke of the day; the build differs, so do not read this as a speed-up.
+- Compared with the first smoke (build `c4b20e0`), machine translation went from 2 / 2 to 0 / 4
+  and parsing from 1 / 2 to 0 / 4. With samples this small it is a lead, not a measured
+  regression. Whether the stricter semantic check is right to withhold them needs a human to read
+  the claims against the abstracts.
+- Search was not re-run.
+
 ## Not covered
 
 Authentication, concurrency, quota exhaustion, provider outages, the local Ollama profile,
