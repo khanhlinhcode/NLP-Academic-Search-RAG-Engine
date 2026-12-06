@@ -232,7 +232,7 @@ def supported_payload(answer: str) -> dict:
                         {
                             "claims": [
                                 {
-                                    "claim_text": answer,
+                                    "answer_sentence_id": 1,
                                     "factual": True,
                                     "cited_indices": [1],
                                     "verdict": "supported",
@@ -309,12 +309,12 @@ def test_transport_schema_does_not_weaken_pydantic_response_limits() -> None:
     oversized = {
         "claims": [
             {
-                "claim_text": "x" * 6001,
+                "answer_sentence_id": 1,
                 "factual": True,
                 "cited_indices": [1],
                 "verdict": "supported",
                 "evidence_sentence_ids": ["1.0"],
-                "explanation": "Supported.",
+                "explanation": "x" * 1001,
             }
         ]
     }
@@ -690,7 +690,7 @@ def test_verifier_picks_sentence_ids_and_the_quote_is_taken_from_the_source() ->
     def handler(request: httpx.Request) -> httpx.Response:
         sent.append(json.loads(json.loads(request.content)["messages"][1]["content"]))
         claim_json = {
-            "claim_text": answer,
+            "answer_sentence_id": 1,
             "factual": True,
             "cited_indices": [1],
             "verdict": "supported",
@@ -735,3 +735,68 @@ def test_an_unknown_sentence_id_is_not_evidence(
 
     assert result.valid is False
     assert result.failure_reasons == {"quote_not_in_source": 1}
+
+
+def test_verifier_picks_answer_sentences_so_it_cannot_misquote_a_claim(
+    sample_papers: list[Paper],
+) -> None:
+    first = "Passage retrieval works via bi\u2011encoders\u202f[1]."
+    second = "It embeds queries and passages separately [1]."
+    answer = f"{first} {second}"
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(json.loads(request.content)["messages"][1]["content"]))
+        claims = [
+            {
+                "answer_sentence_id": number,
+                "factual": True,
+                "cited_indices": [1],
+                "verdict": "supported",
+                "evidence_sentence_ids": ["1.1"],
+                "explanation": "Stated.",
+            }
+            for number in (1, 2)
+        ]
+        content = json.dumps({"claims": claims})
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    result = _verifier_with(handler).verify(answer, sample_papers[:1], "How?")
+
+    assert sent[0]["answer_sentences"] == [{"id": 1, "text": first}, {"id": 2, "text": second}]
+    assert [claim_.claim_text for claim_ in result.claims] == [first, second]
+    assert result.valid is True
+
+
+@pytest.mark.parametrize("number", [0, 2, -1])
+def test_an_unknown_answer_sentence_id_supports_nothing(
+    sample_papers: list[Paper], number: int
+) -> None:
+    answer = "Passage retrieval works via bi-encoders [1]."
+    payload = supported_payload(answer)
+    content = json.loads(payload["choices"][0]["message"]["content"])
+    content["claims"][0]["answer_sentence_id"] = number
+    payload["choices"][0]["message"]["content"] = json.dumps(content)
+
+    result = _verifier_with(lambda _request: httpx.Response(200, json=payload)).verify(
+        answer, sample_papers[:1], "How does retrieval work?"
+    )
+
+    assert result.valid is False
+    assert result.failure_reasons["claim_not_a_sentence"] == 1
+    assert result.failure_reasons["sentence_skipped"] == 1
+
+
+def test_a_citation_after_the_full_stop_does_not_reject_the_claim(
+    sample_papers: list[Paper],
+) -> None:
+    # Segmentation moves the tag inside the sentence, so it is no longer a substring.
+    answer = "Passage retrieval works via bi-encoders. [1]"
+    payload = supported_payload(answer)
+
+    result = _verifier_with(lambda _request: httpx.Response(200, json=payload)).verify(
+        answer, sample_papers[:1], "How does retrieval work?"
+    )
+
+    assert result.failure_reasons == {}
+    assert result.valid is True

@@ -150,8 +150,9 @@ def validate_semantic_assessment(
     reasons: Counter[str] = Counter()
     for claim in assessments:
         containing_sentence = _containing_sentence(claim.claim_text, answer_claim_sentences)
-        if not _assessment_claim_is_in_answer(claim, answer) or (
-            claim.factual and containing_sentence is None
+        # A matched sentence need not be a substring: segmentation moves "end. [1]" tags inward.
+        if containing_sentence is None and (
+            claim.factual or not _assessment_claim_is_in_answer(claim, answer)
         ):
             invalid_spans.extend(claim.evidence)
             if claim.factual:
