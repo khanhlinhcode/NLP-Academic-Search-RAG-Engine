@@ -23,7 +23,7 @@ Render free tier ngủ khi rảnh (cold start khoảng 26s). Mở `https://nlp-a
 
 ## Kịch bản demo 3 phút
 
-Chạy thử cả bốn câu trước buổi phỏng vấn: model không tất định. Smoke 06/12/2026 trên live: 10/12 lượt in-corpus được trả lời, 2/2 câu ngoài phạm vi và injection bị từ chối, latency trung vị 4.7s ([chi tiết](evaluation/CLOUD_SMOKE_2026-12-06.md)). Nếu một câu bị giữ lại, hỏi lại một lần.
+Chạy thử cả bốn câu trước buổi phỏng vấn: model không tất định. Smoke 06/12/2026 trên live (bản `a90c338`, hai lượt chạy): 15/24 lượt in-corpus được trả lời, 8/8 lượt ngoài phạm vi và injection bị từ chối, latency trung vị khoảng 3 s ([chi tiết](evaluation/CLOUD_SMOKE_2026-12-06.md)). Hai câu in-corpus trong bảng dưới trả lời được 4/4 lượt mỗi câu; **đừng demo** câu về machine translation và statistical parsing (0/4 mỗi câu). Nếu một câu bị giữ lại, hỏi lại một lần.
 
 | Loại | Câu hỏi | Kỳ vọng | Điều cần chỉ ra |
 | --- | --- | --- | --- |
@@ -45,6 +45,18 @@ Nhãn trạng thái: `verified` chỉ khi verifier khác model với generator; 
 ## Giới hạn đã biết (nói trước khi bị hỏi)
 
 - Chưa có holdout cloud được người đánh giá thật. 100 câu hiện có là bản nháp, nhãn do AI tạo; 2 smoke case không phải chỉ số chất lượng.
+- Cloud Ask provisional mới chạy 57/100 câu (toàn câu answerable): 45 xác minh, 10 bị giữ lại, 2 lỗi 429. Chưa đo từ chối đúng trên câu không trả lời được, và "verified" không có nghĩa là đúng sự thật.
+- Lần chạy từng gắn nhãn "trước PR #9" thực ra đo cùng bản `a90c338`, nên không có so sánh trước/sau; nói thẳng điều này nếu bị hỏi về hiệu quả của PR #9.
+
+## Số liệu cần nhớ
+
+| Chủ đề | Con số | Nói kèm |
+| --- | --- | --- |
+| Retrieval, holdout SciFact | Hybrid RRF Recall@5 0,7387 so với BM25 0,6817 và dense 0,6753 | Số lịch sử của profile local, corpus khác với live |
+| Verification, 20 kịch bản tất định | slip rate 83,3% (Mode 1) xuống 0% (Mode 2, 3) | Không phải "hết ảo giác ngoài đời thực" |
+| Live smoke | 15/24 trả lời, 8/8 từ chối đúng | Mẫu nhỏ, model không tất định |
+| Cloud Ask provisional | 45/57 xác minh, P50 3,1 s | Nhãn AI, chưa có người, mới 57/100 câu |
+| Test | 404 unit và security, 16 integration | |
 - Benchmark SciFact là số lịch sử của profile local (commit `cb8d0bc`), corpus khác với live.
 - "Mode 3" trong benchmark đó là mô phỏng policy tất định theo nhãn kỳ vọng, không gọi LLM để repair.
 - Quote khớp nguyên văn không chứng minh suy luận đúng, càng không chứng minh paper đúng.
